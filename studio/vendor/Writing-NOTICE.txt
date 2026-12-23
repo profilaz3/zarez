@@ -1,0 +1,26 @@
+Local writing uses the Windows Vulkan build of llama.cpp b13467.
+The installer and portable app include no model weights.
+
+Installations that already have it can use NVIDIA Nemotron 3.5 Bolt E2B, quantized by
+Me-Daniel (Q3_K_M) and distributed under OpenMDW 1.1. NVIDIA further
+trained Google's Gemma 4 E2B IT, licensed under Apache License 2.0.
+See Bolt-NOTICE.txt and LICENSE-OpenMDW-1.1.txt in the Writing folder.
+https://huggingface.co/Me-Daniel/Nemotron-3.5-Bolt-E2B-GGUF
+https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-BF16
+https://huggingface.co/google/gemma-4-E2B-it
+
+NVIDIA also offers Nemotron 3.5 Bolt E4B under OpenMDW 1.1.
+https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB
+
+The earlier Qwen3.5-4B model, quantized by Unsloth (Q4_K_M), is
+distributed under Apache License 2.0.
+https://huggingface.co/Qwen/Qwen3.5-4B
+https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
+
+llama.cpp and ggml are distributed under the MIT license.
+https://github.com/ggml-org/llama.cpp/releases/tag/b13467
+
+The LLVM OpenMP library is distributed under Apache License 2.0 with
+LLVM Exceptions. The corresponding license texts and exact file
+checksums are included in the Writing folder. The source distribution
+also contains the MIT license with the bundled llama.cpp headers.

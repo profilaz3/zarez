@@ -1,0 +1,9 @@
+{
+  "name": "com.zarez.meet",
+  "description": "Zarez Google Meet connection",
+  "path": "MeetBridge.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://fhocmpelihomkmgaophedmpibfiidnnb/"
+  ]
+}

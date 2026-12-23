@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Zarez for Google Meet",
+  "version": "1.2.0",
+  "minimum_chrome_version": "105",
+  "description": "Record joined Meet calls on request or automatically with Zarez for Windows. Match speakers to your local transcript.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5uibYDTRzRSIct52wH5Q1ekcr7kw99PDUNYRcztbDLiUGDzCYf1OnsgpyuD+a0oHo9ciArdnygaEhWdMqp1cEVx70bML+cNsv8vLPtAG/cXBo1OAui0qyKWCgdzbIolDdNTwpQxI29usbcz5YUeGR9GaRMD44itS5MnLAwIo9+3/YguyOofS329FiChDTQa2MQ0tR3A/hyT4qps48n71025t8s182ItYnagsKMvB8Vkmj9Jbk8hB0R2sFIotRI7230mTBs6frMYx0ktS+uZr8/efxW18OFGc96Hyy4hmx0fCebEa1h5hhPHFvC+LX2JlMKnw6iyHFmaicKP4ufFA5wIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "Show Zarez on Google Meet"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "signals.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
