@@ -11,7 +11,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#include "../adapter.hpp"
+#include "../recorder/adapter.hpp"
 
 namespace {
 struct Device {

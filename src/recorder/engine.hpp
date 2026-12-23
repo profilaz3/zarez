@@ -1,5 +1,5 @@
 #pragma once
-#include "transcribe.h"
+#include "transcribe/transcribe.h"
 #include "transcribe/parakeet.h"
 #include "transcribe/voxtral_realtime.h"
 #include <algorithm>

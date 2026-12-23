@@ -1,6 +1,6 @@
 // Draw into the actual layered-window DIB without a window, microphone or model.
 #define NOMINMAX
-#include "../../indicator_window.hpp"
+#include "indicator_window.hpp"
 #include <cassert>
 #include <fstream>
 #include <iostream>

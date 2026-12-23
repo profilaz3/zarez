@@ -6,12 +6,10 @@ import re
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-from release import package as common
+import bundle as common
 
 BRAND = json.loads((HERE / "brand.json").read_text(encoding="utf8"))
 APP = BRAND["name"]
@@ -70,11 +68,11 @@ def compact_writers(text: str, catalog: Path) -> str:
 def stage_files(build: Path, work: Path) -> dict[str, Path]:
     files = common.manifest(build / "CohereDictation.exe")
     files[APP + ".exe"] = files.pop("CohereDictation.exe")
-    files["verification/cleanup/results.html"] = HERE.parents[1] / "verification/cleanup/results.html"
+    files["verification/cleanup/results.html"] = HERE.parents[2] / "verification/cleanup/results.html"
     for profile in ("fast", "sotto", "spokenly", "whispy"):
         for notice in (["LICENSE", "NOTICE"] + (["ADDITIONAL_TERMS.md", "MODIFICATIONS.md"] if profile == "fast" else [])):
             name = f"licenses/cleaners/{profile}/{notice}"
-            files[name] = HERE.parents[1] / name
+            files[name] = HERE.parents[2] / name
     for old_name in ("CohereDictation.exe", "Exaro.exe"):
         if old_name.casefold() != (APP + ".exe").casefold():
             files[old_name] = build / "legacy.exe"
@@ -146,6 +144,6 @@ def pack(build: Path, output: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
-    parser.add_argument("--out", type=Path, default=HERE.parents[2])
+    parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     pack(args.build.resolve(), args.out.resolve())

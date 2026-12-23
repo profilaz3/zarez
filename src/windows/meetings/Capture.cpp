@@ -5,7 +5,7 @@
 #include "Audio.hpp"
 #include "Highlights.hpp"
 #include "Transcribe.hpp"
-#include "../../speech_text.hpp"
+#include "../../recorder/speech_text.hpp"
 #include <new>
 
 namespace {

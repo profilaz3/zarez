@@ -1,4 +1,4 @@
-"""Shared checks and staging for windows/package.py.
+"""Shared checks and staging for package.py.
 
 Packages come from an explicit model-free file list. Nothing enumerates the
 installation directory, which can contain personal data.
@@ -10,7 +10,7 @@ import zipfile
 from typing import BinaryIO
 
 HERE = Path(__file__).resolve().parent
-BASE = HERE.parent.parent
+BASE = HERE.parents[2]
 
 
 def digest(stream: BinaryIO) -> str:

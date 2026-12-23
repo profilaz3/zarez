@@ -12,7 +12,7 @@ def literal(s):
     return json.dumps(s, ensure_ascii=False)
 
 
-models = ROOT.parent / 'verification' / 'prompts'
+models = ROOT.parents[1] / 'verification' / 'prompts'
 report = json.loads((models / 'results.json').read_text())
 bench = json.loads((models / 'bolt-windows-comparison.json').read_text())
 brand = json.loads((ROOT / 'windows/brand.json').read_text())

@@ -50,24 +50,25 @@ Please open an issue if something does not work.
 
 | Folder | Contents |
 | --- | --- |
-| `.` | The recorder: hotkeys, microphone, tray, speech and writing workers |
-| `windows/` | Desktop app, installer and Google Meet extension |
-| `writing/` | Writing models and downloads |
-| `licenses/` | Licences for the font and icons, and the writing model notice |
+| `src/recorder/` | Hotkeys, microphone, tray, speech and writing workers |
+| `src/windows/` | Desktop app, installer, packaging and Google Meet extension |
+| `src/licenses/` | Licences for the font and icons, and the writing model notice |
+| `tests/` | All tests |
+| `docs/` | Design and build notes, screenshots |
 
-[`windows/README.md`](windows/README.md) describes the design and the build.
+[`docs/building.md`](docs/building.md) describes the design and the build.
 Packaging also needs the runtime libraries, licences and reports that ship in
 the portable download. They are not part of this repository.
 
 ```sh
-bash run-tests.sh
-bash run-windows-tests.sh
+bash tests/run-tests.sh
+bash tests/run-windows-tests.sh
 ```
 
 ## Licences
 
 Third-party parts keep their own licences:
-[transcribe.cpp](transcribe/LICENSE), [llama.cpp and ggml](writing/vendor/LICENSE),
-[Inter](licenses/Inter-LICENSE.txt) and [Lucide](licenses/Lucide-LICENSE.txt). Each model has its own licence,
+[transcribe.cpp](src/recorder/transcribe/LICENSE), [llama.cpp and ggml](src/recorder/writing/vendor/LICENSE),
+[Inter](src/licenses/Inter-LICENSE.txt) and [Lucide](src/licenses/Lucide-LICENSE.txt). Each model has its own licence,
 shown in the app before you download it. No licence has been chosen for the
 rest of the code yet.

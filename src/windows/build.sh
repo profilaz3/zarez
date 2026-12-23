@@ -3,13 +3,14 @@
 # intermediates stay outside the install tree, including generated fonts.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
+tests_dir=$(cd "$src/../../tests" && pwd)
 tests=false
 if [[ ${1:-} == --tests ]]; then
     tests=true
     shift
     : "${1:?Choose a directory for the test application}"
 fi
-output=${1:-"$src/../../.."}
+output=${1:-"$src/../../out"}
 : "${FRAMEWORK48:?Set FRAMEWORK48 to the .NET Framework 4.8 reference assemblies directory}"
 : "${ROSLYN:?Set ROSLYN to the directory containing csc.dll}"
 DOTNET=${DOTNET:-dotnet}
@@ -69,16 +70,16 @@ cp "$src/meet/com.zarez.meet.json" "$OUTDIR/Desktop/"
 if [[ $tests == true ]]; then
     compile_wpf Desktop/Screens -define:WINDOW_TESTS -target:exe \
         "$src"/*.cs "$src"/meetings/{Session,Names,Library,Export,AutoExport,AudioPlayer}.cs "${meet_files[@]}" "$src"/installer/{RetainedFiles,Folders}.cs \
-        "$src"/tests/{WindowTests,RecordingLibraryTests,SelectionTests}.cs "$src/meet/tests/MeetUiTests.cs" "$NATIVE_UI/Checks.cs"
+        "$tests_dir"/{WindowTests,RecordingLibraryTests,SelectionTests}.cs "$tests_dir/MeetUiTests.cs" "$NATIVE_UI/Checks.cs"
     mkdir -p "$output"
     cp -R "$OUTDIR"/Desktop/. "$output/"
-    cp "$src/tests/state.json" "$output/"
+    cp "$tests_dir/state.json" "$output/"
     exit 0
 fi
 compile_wpf Desktop/Studio "$src"/*.cs "$src"/meetings/{Session,Names,Library,Export,AutoExport,AudioPlayer}.cs "${meet_files[@]}" "$src"/installer/Folders.cs "$NATIVE_UI/Checks.cs"
 compile_wpf installer/Install "$src"/{Surface,Theme,Art,Hardware,SpeechModels,ModelNotes}.cs "$src"/installer/*.cs
 
-bash "$src/../build.sh"
+bash "$src/../recorder/build.sh"
 printf '1 ICON "%s/app.ico"\n1 24 "%s/App.manifest"\n' "$NATIVE_UI" "$src" > "$NATIVE_UI/launcher.rc"
 x86_64-w64-mingw32-windres --preprocessor=x86_64-w64-mingw32-gcc-posix \
     --preprocessor-arg=-E --preprocessor-arg=-xc "$NATIVE_UI/launcher.rc" -O coff -o "$temp/launcher.o"

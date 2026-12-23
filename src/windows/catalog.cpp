@@ -1,5 +1,5 @@
 // Share the workers' model sizes, workspace estimates and memory thresholds.
-#include "../writing/writing.hpp"
+#include "../recorder/writing/writing.hpp"
 #include <iomanip>
 #include <iostream>
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the shipped extension with offline HTML and a temporary Linux native host.
 
-Run with CHROMIUM=/path/to/chromium python3 meet/tests/browser.py [output-directory]
+Run with CHROMIUM=/path/to/chromium python3 tests/browser.py [output-directory]
 Requires Python Playwright. No Google account, network, real profile or microphone.
 """
 import json
@@ -15,6 +15,7 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent
+MEET = ROOT.parent / "src/windows/meet"
 
 
 def mock_native():
@@ -69,7 +70,7 @@ if len(sys.argv) > 1 and sys.argv[1].startswith("chrome-extension://"):
 
 from playwright.sync_api import sync_playwright
 
-EXT = pathlib.Path(os.environ.get("EXTENSION", ROOT.parent / "extension")).resolve()
+EXT = pathlib.Path(os.environ.get("EXTENSION", MEET / "extension")).resolve()
 OUT = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 if OUT:
     OUT.mkdir(exist_ok=True,parents=True)
@@ -128,7 +129,7 @@ class View:
 
 def run(play,tmp):
     profile = tmp/"profile"
-    host=json.loads((ROOT.parent/"com.zarez.meet.json").read_text())
+    host=json.loads((MEET/"com.zarez.meet.json").read_text())
     exe=tmp/"host.py"
     shutil.copyfile(__file__,exe)
     exe.chmod(0o700)

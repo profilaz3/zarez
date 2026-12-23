@@ -1,6 +1,6 @@
 #pragma once
 #include "SessionAudio.hpp"
-#include "../../channel.hpp"
+#include "../../recorder/channel.hpp"
 #include <string>
 #include <stdexcept>
 #include <initguid.h>

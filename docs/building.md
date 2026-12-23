@@ -18,11 +18,11 @@ Elapsed time and input feedback remain available with animations off.
 
 To refresh the checked-in icon and export SVGs, transparent PNGs and the
 ten-size Windows ICO, install CairoSVG and FontTools. Run this command
-from this directory when changing the artwork. The icon and the Win32
+from the root of the repository when changing the artwork. The icon and the Win32
 outline are checked in.
 
 ```bash
-python3 identity.py --icons --indicator --export /path/to/artwork
+python3 src/windows/identity.py --icons --indicator --export /path/to/artwork
 ```
 
 The desktop and installer share typography, contrast pairs and vector
@@ -68,9 +68,9 @@ The app icon, shortcut and tray icons keep the Zarez brand colours.
 ## Build from Linux
 
 The inputs are the complete source tree, the fixed runtime DLLs in the app
-folder, the two JSON reports in `../../verification/prompts`, and the
+folder, the two JSON reports in `../verification/prompts` beside the source folder, and the
 licenses and model notices. No model file is needed. The packager verifies
-the runtime allowlist in `../release/payload.sha256`. New package files
+the runtime allowlist in `src/windows/payload.sha256`. New package files
 come from an explicit list, including the four fonts. Installation and
 removal lists are generated from the same entries as the ZIP.
 
@@ -81,14 +81,14 @@ here used FontTools 4.69.1, Roslyn 4.12 and NSIS 3.09. The Roslyn compiler
 runs on Linux but references the Microsoft .NET Framework 4.8 **reference
 assemblies** for Windows. Those are available in
 `Microsoft.NETFramework.ReferenceAssemblies.net48`. Set the following
-variables to absolute paths, then run from this directory.
+variables to absolute paths, then run from the root of the repository.
 
 ```bash
 export FRAMEWORK48=/path/to/build/.NETFramework/v4.8
 export ROSLYN=/path/to/sdk/Roslyn/bincore
 export DOTNET=/path/to/dotnet
 export VULKAN_HEADERS=/usr/include
-bash build.sh /path/to/output
+bash src/windows/build.sh /path/to/output
 ```
 
 This produces the single-file Windows setup EXE, portable ZIP and SHA-256
@@ -223,7 +223,7 @@ recordings stay separate from dictation history.
 
 #### Google Meet in Chrome
 
-Setup and the portable archive include an optional [Chrome extension](meet/extension)
+Setup and the portable archive include an optional [Chrome extension](../src/windows/meet/extension)
 and `Desktop\MeetBridge.exe`. Setup leaves the browser profile alone.
 
 1. Open **Recordings → Meeting** and download Parakeet Multitalker English.
@@ -447,9 +447,9 @@ model files after uninstalling.
 ## Tests
 
 ```bash
-bash ../run-tests.sh
-bash ../run-windows-tests.sh
-bash build.sh --tests /path/to/test-output
+bash tests/run-tests.sh
+bash tests/run-windows-tests.sh
+bash src/windows/build.sh --tests /path/to/test-output
 ```
 
 Run `Screens.exe` with the test output folder as working directory on
