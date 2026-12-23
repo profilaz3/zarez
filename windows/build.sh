@@ -14,7 +14,6 @@ output=${1:-"$src/../../.."}
 : "${ROSLYN:?Set ROSLYN to the directory containing csc.dll}"
 DOTNET=${DOTNET:-dotnet}
 export PYTHONDONTWRITEBYTECODE=1
-unset TEST_DESKTOP_RUNTIME
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 export NATIVE_UI="$temp/art"

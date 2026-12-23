@@ -2,9 +2,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
-#ifdef NATIVE_UI
 #include <shellscalingapi.h>
-#endif
 #include <mmsystem.h>
 #include <array>
 #include <set>
@@ -40,13 +38,9 @@ namespace {
 constexpr UINT Tray = WM_APP+1, Key = WM_APP+2, Complete = WM_APP+3;
 constexpr UINT Tick = 1, Hide = 2, Hold = 3;
 constexpr int maxSeconds = 1020;
-#ifdef NATIVE_UI
 #include "brand.hpp"
 #define MODEL_NAME APP_TITLE
 using desktop::appearance;
-#else
-#define MODEL_NAME L"Cohere Transcribe 2"
-#endif
 constexpr UINT Loaded = WM_APP+4;
 const wchar_t appName[] = MODEL_NAME;
 HWND panel;
@@ -55,19 +49,15 @@ using indicator::State;
 indicator::Canvas overlay;
 indicator::Waveform waveform;
 unsigned indicatorSize=1, screenDpi=96;
-#ifdef NATIVE_UI
 HMONITOR dpiMonitor=nullptr;
 unsigned panelDpi=96;
-#endif
 bool indicatorTop=false;
 constexpr UINT Animate=5;
 unsigned animationPeriod=0;
 NOTIFYICONDATAW icon{};
 HICON idleIcon=nullptr,recordingIcon=nullptr;
 UINT taskbarCreated;
-#ifdef NATIVE_UI
 UINT googleMeetOpen;
-#endif
 std::wstring loadError, deviceName;
 ModelClient engine;
 const assets::Model* speechModel=nullptr;
@@ -248,7 +238,6 @@ void findSpeechModel() {
         updateTray();
     }
 }
-#ifdef NATIVE_UI
 void previewIndicator();
 void indicatorAppearance() {
     DWORD light=1, bytes=sizeof(light);
@@ -260,7 +249,6 @@ void indicatorAppearance() {
     if (overlay.setTheme(indicator::resolveTheme(appearance,light!=0)) && overlay.previewing())
         previewIndicator();
 }
-#endif
 void loadSettings() {
     findSpeechModel();
     auto read=[](const wchar_t* field,unsigned fallback) {
@@ -271,11 +259,9 @@ void loadSettings() {
         GetPrivateProfileStringW(L"Dictation",name,L"",hex,8192,settings);
         return microphone::decode(hex);
     };
-#ifdef NATIVE_UI
     appearance=read(L"Appearance",0);
     if (appearance>indicator::maxAppearance) appearance=0;
     indicatorAppearance();
-#endif
     picker.selection={readName(L"MicId"),readName(L"MicName")};
     if (!picker.selection.id.empty() && picker.selection.name.empty()) picker.selection.name=L"Saved microphone";
     auto size=read(L"IndicatorSize",1);
@@ -328,9 +314,7 @@ void saveSettings() {
     if (!WritePrivateProfileStringW(L"Dictation",L"MicId",microphone::encode(picker.selection.id).c_str(),settings) ||
         !WritePrivateProfileStringW(L"Dictation",L"MicName",microphone::encode(picker.selection.name).c_str(),settings) ||
         !WritePrivateProfileStringW(L"Dictation",L"Buttons",controls.assigned.serialize().c_str(),settings) ||
-#ifdef NATIVE_UI
         !write(L"Appearance",appearance) ||
-#endif
         !write(L"LeftAlt",controls.leftAlt) || !write(L"SelectionKey",selectionKey) || !write(L"Writing",unsigned(writer.preference)) ||
         !write(L"IndicatorSize",indicatorSize) || !write(L"IndicatorTop",indicatorTop) ||
         !write(L"Gesture",static_cast<unsigned>(gesture)) || !write(L"Clean",clean) ||
@@ -375,14 +359,12 @@ void present(const indicator::Frame& frame,int ms=0) {
         if (GetCursorPos(&cursor)) monitor=MonitorFromPoint(cursor,MONITOR_DEFAULTTOPRIMARY);
     }
     unsigned dpi=screenDpi;
-#ifdef NATIVE_UI
     if (dpiMonitor!=monitor) {
         UINT x=0,y=0;
         panelDpi=SUCCEEDED(GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&x,&y))&&x?x:screenDpi;
         dpiMonitor=monitor;
     }
     dpi=panelDpi;
-#endif
     if (!overlay.render(frame,waveform,nowMs(),panel,indicatorSize,indicatorTop,monitor,dpi))
         hideIndicator();
 }
@@ -1104,19 +1086,6 @@ void menu() {
     GetCursorPos(&pt);
     HMENU m = CreatePopupMenu();
     if (!inSession() && !continuous && !mode && !busy) writer.refresh();
-#ifndef NATIVE_UI
-    AppendMenuW(m,MF_GRAYED,0,MODEL_NAME L"  /  Offline");
-    AppendMenuW(m,MF_GRAYED,0,dashboard::device.c_str());
-    if (writer.running() || writer.loaded() || writing::enabled(automaticWriting())) {
-        std::wstring status=L"Writing   /   ";
-        if (writer.running()) status+=writing::status(writer.active);
-        else if (writer.loaded()) status+=writer.device+L" ready";
-        else status+=writer.available?L"Asleep":L"Pack missing";
-        AppendMenuW(m,MF_GRAYED,0,status.c_str());
-    }
-    if (!lastTime.empty()) AppendMenuW(m,MF_GRAYED,0,lastTime.c_str());
-    AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-#endif
     enum Command {
         Copy=1, Pause, Help, Quit, Clean, Verbatim, English, Detect,
         TapHold, Tap, HoldOnly, Cancel, Standard, Continuous, Clear, Sounds,
@@ -1137,7 +1106,6 @@ void menu() {
         CheckMenuRadioItem(popup,first,last,selected,MF_BYCOMMAND);
     };
     const bool idle=!mode && !busy && !inSession();
-#ifdef NATIVE_UI
     if (inSession()) {
         add(m,Open,L"Open recording");
         if (recordingTask==RecordingTask::Capturing) add(m,Pause,L"Pause recording");
@@ -1183,7 +1151,6 @@ void menu() {
         add(shortcuts,SleepNow,L"Release memory",resident || writer.loaded());
         add(m,Preferences,L"Settings",idle);
     } else
-#endif
     {
     add(m,Open,L"Open Dictation",idle);
     if (hasDesktop) add(m,Models,L"Models and downloads...",idle);
@@ -1437,14 +1404,12 @@ void menu() {
     saveSettings();
 }
 LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-#ifdef NATIVE_UI
     // The route flags only control window activation. The desktop obtains
     // the recording mode from the verified bridge and its local preference.
     if (googleMeetOpen && msg==googleMeetOpen && wp>0 && wp<=0x7fffffff && (lp==0 || lp==1)) {
         if (hasDesktop) desktop::open(panel,(lp?L"auto-meet-":L"meet-")+std::to_wstring(wp));
         return 0;
     }
-#endif
     if (icon.hWnd && taskbarCreated && msg==taskbarCreated) {
         Shell_NotifyIconW(NIM_ADD,&icon); return 0;
     }
@@ -1482,7 +1447,6 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         remote::refresh();
         return 0;
-#ifdef NATIVE_UI
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
         dpiMonitor=nullptr;
@@ -1494,7 +1458,6 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         indicatorAppearance();
         if (desktop::ready() && !appearance) desktop::send(L"{\"themeChanged\":1}");
         break;
-#endif
     case OpenApp:
         if (hasDesktop) desktop::open(panel,(inSession()||pendingRecordingDraft)?L"recordings":speechModel?L"home":L"models");
         else PostMessageW(panel,desktop::unavailable,0,0);
@@ -1521,15 +1484,8 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case desktop::unavailable:
         hasDesktop=false;
-#ifdef NATIVE_UI
         MessageBoxW(nullptr,L"Couldn't open the window. Extract the complete app or run Setup again. "
             L"On older Windows versions, install Microsoft .NET Framework 4.8.",appName,MB_OK|MB_ICONINFORMATION);
-#else
-        if (MessageBoxW(nullptr,L"The dashboard and model downloads need Microsoft Edge WebView2 Runtime. "
-            L"Install or repair the Evergreen Runtime, then restart Dictation.\n\nOpen Microsoft's WebView2 page?",
-            appName,MB_YESNO|MB_ICONINFORMATION)==IDYES)
-            ShellExecuteW(nullptr,L"open",L"https://developer.microsoft.com/microsoft-edge/webview2/",nullptr,nullptr,SW_SHOWNORMAL);
-#endif
         // Let a fresh installation discover a repaired runtime on restart.
         if (!speechModel && !mode && !busy && !installer.current) PostMessageW(panel,WM_CLOSE,0,0);
         return 0;
@@ -1931,9 +1887,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         ReleaseDC(nullptr,dc);
     }
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-#ifdef NATIVE_UI
     googleMeetOpen = RegisterWindowMessageW(L"Zarez.GoogleMeet.Open.v1");
-#endif
     icon.cbSize=sizeof(icon);
     icon.hWnd=panel;
     icon.uID=1;

@@ -5,7 +5,7 @@ import sys
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-SOURCE = Path(__file__).resolve().parents[1] / "studio" / "inter.woff2"
+SOURCE = Path(__file__).resolve().parent / "inter.woff2"
 
 
 def make_fonts(output: Path) -> None:

@@ -6,10 +6,8 @@ namespace desktop {
 using std::wstring;
 constexpr UINT action=WM_APP+14, closed=WM_APP+15, unavailable=WM_APP+16;
 extern HWND window;
-#ifdef NATIVE_UI
 // Initial palette for the first frame, before the desktop pipe attaches.
 extern unsigned appearance;
-#endif
 bool ready();
 bool take(WPARAM token,wstring& request);
 bool installed();

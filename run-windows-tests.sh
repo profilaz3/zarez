@@ -14,7 +14,7 @@ flags=(-std=c++17 -O2 -Wall -Wextra -Werror -static -I.)
 printf '1 ICON "%s/windows/App.ico"\n' "$PWD" > "$tmp/icon.rc"
 x86_64-w64-mingw32-windres --preprocessor=x86_64-w64-mingw32-gcc-posix \
     --preprocessor-arg=-E --preprocessor-arg=-xc "$tmp/icon.rc" -O coff -o "$tmp/icon.o"
-"$compiler" "${flags[@]}" -DUNICODE -DNATIVE_UI windows/tests/IndicatorTests.cpp \
+"$compiler" "${flags[@]}" -DUNICODE windows/tests/IndicatorTests.cpp \
     "$tmp/icon.o" -o "$tmp/indicator.exe" -lgdi32 -luser32
 (cd "$tmp" && "${WINELOADER:-wine}" ./prompts.exe)
 "${WINELOADER:-wine}" "$tmp/indicator.exe"

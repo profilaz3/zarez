@@ -26,9 +26,3 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror test_sessions.cpp -o "$tmp/test_session
 g++ -std=c++17 -Wall -Wextra -Werror test_indicator.cpp -o "$tmp/test_indicator"
 "$tmp/test_indicator"
 echo "Indicator timing, levels and placement tests passed."
-python3 studio/bundle.py "$tmp/ui.html"
-if command -v node >/dev/null; then
-    for script in studio/{app,models,bolt,writer-tests,writing}.js; do node --check "$script"; done
-    node test_bolt.js
-    node test_studio_stream.js
-fi

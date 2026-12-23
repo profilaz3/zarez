@@ -53,7 +53,7 @@ Please open an issue if something does not work.
 | `.` | The recorder: hotkeys, microphone, tray, speech and writing workers |
 | `windows/` | Desktop app, installer and Google Meet extension |
 | `writing/` | Writing models and downloads |
-| `studio/` | Icons, font licences and the older interface |
+| `licenses/` | Licences for the font and icons, and the writing model notice |
 
 [`windows/README.md`](windows/README.md) describes the design and the build.
 Packaging also needs the runtime libraries, licences and reports that ship in
@@ -68,8 +68,6 @@ bash run-windows-tests.sh
 
 Third-party parts keep their own licences:
 [transcribe.cpp](transcribe/LICENSE), [llama.cpp and ggml](writing/vendor/LICENSE),
-[WebRTC](webrtc/LICENSE), [WebView2](studio/vendor/WebView2-LICENSE.txt),
-[webview](studio/vendor/webview-LICENSE.txt), [Inter](studio/vendor/Inter-LICENSE.txt)
-and [Lucide](studio/vendor/Lucide-LICENSE.txt). Each model has its own licence,
+[Inter](licenses/Inter-LICENSE.txt) and [Lucide](licenses/Lucide-LICENSE.txt). Each model has its own licence,
 shown in the app before you download it. No licence has been chosen for the
 rest of the code yet.

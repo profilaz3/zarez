@@ -85,7 +85,7 @@ def stage_files(build: Path, work: Path) -> dict[str, Path]:
                  "icon16.png", "icon32.png", "icon48.png", "icon128.png"):
         files["Google Meet/" + name] = HERE / "meet/extension" / name
     for name in ("Inter-LICENSE.txt", "Lucide-LICENSE.txt", "Writing-NOTICE.txt"):
-        files["licenses/" + name] = HERE.parent / "studio/vendor" / name
+        files["licenses/" + name] = HERE.parent / "licenses" / name
     # Never take text from user settings, logs, or models. Supply the new
     # quick start and keep the engine attribution and manual download details.
     for name in ("README.txt", "Writing/README.txt", "Speech-Models.txt", "Writing/MODELS.txt",

@@ -22,7 +22,7 @@ from this directory when changing the artwork. The icon and the Win32
 outline are checked in.
 
 ```bash
-python3 identity.py --icons --indicator --export ../../../Zarez-Design/Artwork
+python3 identity.py --icons --indicator --export /path/to/artwork
 ```
 
 The desktop and installer share typography, contrast pairs and vector
@@ -41,8 +41,7 @@ data. Both directions use bounded length-prefixed UTF-16 frames.
 The WPF window uses native text input, focus management, scrolling, Windows
 light/dark preferences and reduced-motion settings. Inter is bundled locally
 with a Segoe UI fallback. The release requires neither a browser engine nor
-a local HTTP server. The legacy WebView build is still available through
-`../build.sh` without `NATIVE_UI`.
+a local HTTP server.
 
 ## Appearance
 
@@ -95,23 +94,6 @@ bash build.sh /path/to/output
 This produces the single-file Windows setup EXE, portable ZIP and SHA-256
 checksums. Downloaded weights, partial transfers, private settings,
 dictations, statistics, prompts and dictionary entries are excluded.
-
-## Offline design guide
-
-The editable gallery is in [Zarez-Design](../../../Zarez-Design/index.html).
-After reviewing the screenshots and artwork, run `python3 package_design.py`
-from this directory to rebuild the standalone HTML and design ZIP. The
-script checks SVG paths against `icons.json`, rejects identical light and
-dark captures and checks for the two animated PNGs and the recording clip.
-It prints the two checksums for the release manifest. Run these commands
-from the release folder after building both packages and the guide.
-
-```bash
-cp Zarez-Design/Screens/Dictate-demo.mp4 Zarez-Recording.mp4
-sha256sum Zarez-Setup-Windows-x64.exe Zarez-Portable-Windows-x64.zip \
-  Zarez-Design.html Zarez-Design.zip Zarez-Recording.mp4 > Zarez-SHA256.txt
-sha256sum -c Zarez-SHA256.txt
-```
 
 ## Hardware and model choices
 
@@ -301,10 +283,9 @@ build time. The model picker reuses local files, preserves manual choices
 on refresh and recalculates the estimated peaks as the selection changes.
 `ModelNotes.cs` supplies one short description for each speech and writing
 file. The Clean up list filters by language and use case. It links to the
-[offline report](../../verification/cleanup/results.html). Load, first and
+offline report, which ships as `verification\cleanup\results.html`. Load, first and
 warm timings use one English input for every model. A separate content
-check runs on each of 32 synthetic cases. See the
-[measurement procedure](../../verification/cleanup/README.md).
+check runs on each of 32 synthetic cases.
 Compare writers starts with installed cleaners. Include Polish adds the
 selected general writer and Bonsai 2 4B when available. Standalone tests
 use the available device and report it with each result. A finished or
@@ -341,15 +322,14 @@ first with its memory plan, before it loads the weights, then when it is
 ready. `prepareWriter` starts the writer after the plan arrives and 300 ms
 of recording, or once a request about selected text has its selection.
 The writer gets a fixed warm-up input on GPU. Each request uses a new
-context and sampler. `test_preload_windows.cpp` compares both orders.
+context and sampler.
 A cancellation or idle release closes the worker. Opening the app, testing
 the mic and recording a sample do not schedule this warm-up.
 If the saved writer is missing, Models offers a compatible writer already
 on disk before suggesting a new download. This preview does not change
 saved prompts or turn on automatic writing.
 When a speech worker is resident, the desktop receives its actual limit
-for keeping a writing model loaded. See the
-[measurement notes](../../verification/hardware/README.md) for assumptions.
+for keeping a writing model loaded.
 
 ### Selected text
 
@@ -367,11 +347,6 @@ them: emptying the clipboard calls back into the thread that restored it.
 Before a replacement the selection is read again and must match. A paste
 renders its text on request, so the old clipboard returns only after the
 app took the text. Terminals never receive keys.
-
-`tests/SelectionProbe.cpp` runs 18 requests through a real writer. Compile
-it like `ModelProbe.cpp` and read the output after any change to
-`selectionPrompt`. Bonsai 2 4B is weak at splitting one sentence into a
-list and at joining a list into one sentence.
 
 ### Automatic export
 
@@ -512,52 +487,3 @@ to measure drawing cost, or `--motion input.pcm` to export five 135-frame
 sequences. Supply at least 3.2 seconds of signed 16-bit little-endian mono
 audio at 16 kHz. Each sequence plays at 25 fps, including staged
 transcribing and editing states after the audio.
-
-The optional `tests/ModelProbe.cpp` exercises the actual recorder through
-its inherited pipes. Compile with the same MinGW compiler and `-I..`,
-then run from an isolated installation containing the files under test.
-A speech run takes a model key, cpu or gpu, a language code and the path
-to synthetic mono signed 16-bit PCM at 16 kHz. A writing run takes a
-model key and cpu or gpu. It uses fixed text.
-
-`tests/StreamProbe.cpp` uses the same build flags and a speech sample.
-Run `StreamProbe.exe speech-en gpu sample.pcm` to check live feeds, both
-finalization paths, cancel, session reuse and Standard dictation. Append
-`--long` to feed 17 minutes in a single stream. Use the identical worker
-and models for comparison. [Streaming and pair tests](../../verification/streaming/README.md)
-include the exercised versions and reproducible checks.
-
-`tests/TypingProbe.cpp` provides a blank Windows edit field and measures
-changes in that field only. Build it with MinGW C++17 and link `gdi32`
-and `user32`. In an isolated test installation, use Parakeet Unified,
-enable Sotto in Standard, switch to Continuous and restart Zarez.
-Set idle release to five minutes and disable Clipboard only. Open the
-probe, keep the field focused, tap left Alt and play `session.pcm` through
-a virtual microphone. Tap left Alt when playback ends. The probe exits
-after 359 seconds. It checks the first and last updates and the repeated
-phrases across the five-minute mark. Check the latest statistics row for
-`Continuous=1`, `WritingMode=0` and `WritingMs=0`. The [fixture generator](../../verification/streaming/fixtures.py)
-creates the 345-second session and meeting inputs from local Piper voices.
-
-`tests/MeetingProbe.cpp` runs the installed Multitalker worker with
-one or two synthetic 16 kHz s16le mono recordings. For example, run
-`MeetingProbe.exe gpu conversation.pcm microphone.pcm` from the
-test copy. Use speech within 30 seconds of the start and a new turn in
-the last 30 seconds of both files. It checks chronology, label ranges,
-the separate microphone label and the first and last turns. The probe
-does not open audio devices. Repeat with `cpu` for the fallback path.
-
-The [recording checks](../../verification/sessions/README.md) cover
-`tests/SessionProbe.cpp`, two-hour inputs and virtual audio devices.
-The [automatic Meet checks](../../verification/auto-meet/README.md) cover the
-shipped extension, opt-in and background launches. The earlier
-[Google Meet checks](../../verification/google-meet/README.md) cover
-the initial Windows bridge, recording and speaker review.
-See [guided setup verification](../../verification/guided-setup/README.md)
-for model selection, downloads and first-launch checks.
-See [theme verification](../../verification/themes/README.md) for palette,
-keyboard, scaling and upgrade checks. See [cleanup verification](../../verification/cleanup/release/README.md)
-for model runs and [hardware checks](../../verification/hardware/README.md)
-for setup and memory estimates. Earlier
-[Zarez tests](../../verification/zarez/README.md) and
-[Windows tests](../../verification/windows/README.md) cover previous builds.

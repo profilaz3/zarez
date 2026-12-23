@@ -88,11 +88,6 @@ bool launch(Link& l){
     wstring cmd=L"\""+file+(l.card?L"\" --answer":L"\" --desktop");
     if(appearance)cmd+=L" "+std::to_wstring(appearance);
     if(meetingInBackground(l.route))cmd+=L" --minimized";
-#ifdef TEST_DESKTOP_RUNTIME
-    // Test the same desktop assembly on a private Windows Desktop Runtime.
-    file=L"C:\\AppRuntime\\dotnet.exe";
-    cmd=L"\""+file+L"\" "+cmd;
-#endif
     Handle reader,writer,errors;
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
     if(!CreatePipe(&l.input.value,&writer.value,&sa,0) ||

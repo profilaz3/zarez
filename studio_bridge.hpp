@@ -60,9 +60,7 @@ void sync(bool refreshInputs=false) {
     flag(L"spacing",smartSpacing); flag(L"commands",commands); flag(L"dictionary",lexicon::library.enabled);
     flag(L"startup",startsWithWindows()); flag(L"idle",idleMinutes); flag(L"paused",paused);
     flag(L"size",indicatorSize); flag(L"top",indicatorTop);
-#ifdef NATIVE_UI
     flag(L"theme",appearance);
-#endif
     flag(L"leftAlt",controls.leftAlt); flag(L"selectionKey",selectionKey); flag(L"writing",unsigned(automaticWriting()));
     json+=L"\"mic\":"+q(picker.selection.id)+L",\"micName\":"+q(picker.selection.name)+L"},";
     flag(L"saved",dashboard::saved); flag(L"cpu",speechCpu); flag(L"ready",resident); flag(L"loading",loading);
@@ -146,7 +144,6 @@ void tick() {
 }
 void setting(const wstring& key,const wstring& v) {
     auto n=unsigned(wcstoul(v.c_str(),nullptr,10));
-#ifdef NATIVE_UI
     if (key==L"theme") {
         if (v.size()!=1 || v[0]<L'0' || v[0]>L'9' || n>indicator::maxAppearance)return;
         appearance=n;
@@ -154,7 +151,6 @@ void setting(const wstring& key,const wstring& v) {
         saveSettings();
         return;
     }
-#endif
     if (key==L"gesture" && n<=2) gesture=static_cast<Gesture>(n);
     else if (key==L"continuous") {
         if (v!=L"0" && v!=L"1") return;
@@ -254,7 +250,6 @@ void trayAlert(const wstring& title,const wstring& text) {
 // Manual sessions require the foreground desktop. A linked Google Meet
 // session can start from Chrome while the user stays in the call.
 bool meetAutoEnabled() {
-#ifdef NATIVE_UI
     constexpr auto key=L"Software\\Google\\Chrome\\NativeMessagingHosts\\com.zarez.meet";
     DWORD mode=0,size=sizeof(mode);
     if(RegGetValueW(HKEY_CURRENT_USER,key,L"ZarezAutoRecord",RRF_RT_REG_DWORD,nullptr,&mode,&size)!=ERROR_SUCCESS ||
@@ -264,9 +259,6 @@ bool meetAutoEnabled() {
     size=DWORD(file.size()*sizeof(wchar_t));
     return RegGetValueW(HKEY_CURRENT_USER,key,nullptr,RRF_RT_REG_SZ,nullptr,file.data(),&size)==ERROR_SUCCESS &&
            _wcsicmp(file.c_str(),expected.c_str())==0;
-#else
-    return false;
-#endif
 }
 void reserveRecording(const Args& a) {
     if (a.size()!=2 || (a[1]!=L"record" && a[1]!=L"notes" && a[1]!=L"meet")) return;
