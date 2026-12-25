@@ -1,4 +1,4 @@
-; One per-user package. The native front end runs only for interactive installs.
+; Register the app in the original user account. Only the fixed Program Files payload needs elevation.
 Unicode true
 !include "x64.nsh"
 !include "LogicLib.nsh"
@@ -22,10 +22,10 @@ SetCompressorDictSize 32
 AutoCloseWindow true
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "2026.12.23.23"
+VIProductVersion "2026.12.25.25"
 VIAddVersionKey "ProductName" "${LABEL}"
 VIAddVersionKey "FileDescription" "${LABEL} Setup"
-VIAddVersionKey "FileVersion" "2026.12.23.23"
+VIAddVersionKey "FileVersion" "2026.12.25.25"
 VIAddVersionKey "LegalCopyright" "Third-party notices included."
 
 !macro checkOpen
@@ -64,6 +64,7 @@ VIAddVersionKey "LegalCopyright" "Third-party notices included."
   !insertmacro checkFile "Writing\ggml.dll"
 !macroend
 
+Var elevatedFiles
 Var previous
 Var desktopLink
 Var mode
@@ -112,6 +113,14 @@ Function .onInit
 apply:
   ${GetParameters} $1
   ClearErrors
+  ${GetOptions} $1 "/PROGRAMFILES=" $2
+  ${IfNot} ${Errors}
+  ${AndIf} $2 == "1"
+    StrCpy $elevatedFiles 1
+    ; Ignore user registry paths and /D in the elevated process.
+    StrCpy $INSTDIR "$PROGRAMFILES64\${LABEL}"
+  ${EndIf}
+  ClearErrors
   ${GetOptions} $1 "/DESKTOP=" $2
   ${IfNot} ${Errors}
     ${If} $2 == "1"
@@ -127,7 +136,6 @@ Function un.onInit
   SetRegView 64
   SetShellVarContext current
   !insertmacro checkOpen
-  !insertmacro checkFiles
   StrCpy $quiet 1
   IfSilent remove
   StrCpy $quiet 0
@@ -139,6 +147,24 @@ FunctionEnd
 
 Section "${LABEL}"
   !insertmacro checkOpen
+  ${If} $INSTDIR == "$PROGRAMFILES64\${LABEL}"
+  ${AndIf} $elevatedFiles != 1
+    ClearErrors
+    ExecShellWait "runas" "$EXEPATH" "/S /PROGRAMFILES=1" SW_SHOWNORMAL $0
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
+    ${OrIfNot} ${FileExists} "$INSTDIR\${APP}.exe"
+      ${If} $0 == 10
+      ${OrIf} $0 == 11
+      ${OrIf} $0 == 12
+        SetErrorLevel $0
+      ${Else}
+        SetErrorLevel 13
+      ${EndIf}
+      Abort
+    ${EndIf}
+    Goto registerUser
+  ${EndIf}
   !insertmacro checkFiles
   ${GetRoot} "$INSTDIR" $1
   ClearErrors
@@ -158,6 +184,11 @@ Section "${LABEL}"
     SetErrorLevel 4
     Abort
   ${EndIf}
+  ${If} $elevatedFiles == 1
+    Goto installed
+  ${EndIf}
+registerUser:
+  ClearErrors
   CreateShortCut "$SMPROGRAMS\${LABEL}.lnk" "$INSTDIR\${APP}.exe"
   ReadRegDWORD $1 HKCU "${REGKEY}" "DesktopShortcut"
   ${If} $previous != ""
@@ -190,23 +221,75 @@ Section "${LABEL}"
   ${If} $desktopLink == 1
     CreateShortCut "$DESKTOP\${LABEL}.lnk" "$INSTDIR\${APP}.exe"
   ${EndIf}
+  ClearErrors
   WriteRegDWORD HKCU "${REGKEY}" "DesktopShortcut" $desktopLink
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${LABEL}"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "2026.12.23.23"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "2026.12.25.25"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\${APP}.exe"
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
+  ${If} ${Errors}
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  ReadRegStr $0 HKCU "Software\Google\Chrome\NativeMessagingHosts\com.zarez.meet" ""
+  ${If} $previous != ""
+  ${AndIf} $0 == "$previous\Desktop\com.zarez.meet.json"
+    WriteRegStr HKCU "Software\Google\Chrome\NativeMessagingHosts\com.zarez.meet" "" "$INSTDIR\Desktop\com.zarez.meet.json"
+  ${EndIf}
+  ; Retire only the old standard installation, as the original user, after
+  ; registration has switched. Personal files and custom folders are untouched.
+  ${If} $INSTDIR == "$PROGRAMFILES64\${LABEL}"
+  ${AndIf} $previous == "$LOCALAPPDATA\Programs\${LABEL}"
+  ${AndIf} ${FileExists} "$previous\Uninstall.exe"
+  ${AndIf} ${FileExists} "$previous\${APP}.exe"
+  ${AndIf} ${FileExists} "$previous\Desktop\Studio.exe"
+    StrCpy $INSTDIR "$previous"
+    !include "uninstall.nsh"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir "$INSTDIR"
+    StrCpy $INSTDIR "$PROGRAMFILES64\${LABEL}"
+  ${EndIf}
+installed:
+  SetErrorLevel 0
 SectionEnd
 
 Section "Uninstall"
   !insertmacro checkOpen
-  !insertmacro checkFiles
   SetRegView 64
+  ${If} $INSTDIR == "$PROGRAMFILES64\${LABEL}"
+    ${GetParameters} $1
+    ClearErrors
+    ${GetOptions} $1 "/PROGRAMFILES=" $2
+    ${If} ${Errors}
+    ${OrIf} $2 != "1"
+      ClearErrors
+      ExecShellWait "runas" "$INSTDIR\Uninstall.exe" "/S /PROGRAMFILES=1" SW_SHOWNORMAL $0
+      ${If} ${Errors}
+      ${OrIf} $0 != 0
+        SetErrorLevel 13
+        Abort
+      ${EndIf}
+      ; The elevated uninstaller works from a temporary copy.
+      StrCpy $1 100
+waitForRemoval:
+      ${If} ${FileExists} "$INSTDIR\Uninstall.exe"
+      ${AndIf} $1 > 0
+        Sleep 125
+        IntOp $1 $1 - 1
+        Goto waitForRemoval
+      ${EndIf}
+      Goto checkRemoval
+    ${EndIf}
+    StrCpy $elevatedFiles 1
+  ${EndIf}
+  !insertmacro checkFiles
   ; Only names in the application manifest. No recursive removal.
   !include "uninstall.nsh"
+checkRemoval:
   ; Without its files gone, the copy stays in Installed apps for another try.
   ${If} ${FileExists} "$INSTDIR\${APP}.exe"
   ${OrIf} ${FileExists} "$INSTDIR\Desktop\Studio.exe"
@@ -216,6 +299,9 @@ Section "Uninstall"
     ${EndIf}
     SetErrorLevel 4
     Abort
+  ${EndIf}
+  ${If} $elevatedFiles == 1
+    Goto removeUninstaller
   ${EndIf}
   ReadRegStr $0 HKCU "Software\Google\Chrome\NativeMessagingHosts\com.zarez.meet" ""
   ${If} $0 == "$INSTDIR\Desktop\com.zarez.meet.json"
@@ -241,6 +327,7 @@ Section "Uninstall"
     ${EndIf}
     DeleteRegKey HKCU "${REGKEY}"
   ${EndIf}
+removeUninstaller:
   ; A temporary copy runs this section. The original process or a file
   ; scanner can still hold the installed uninstaller open for a moment.
   StrCpy $0 10

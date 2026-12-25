@@ -117,7 +117,7 @@ namespace VoiceDesktop
         private readonly long reserve;
         internal bool Shared=>!Cpu&&!Pc.Dedicated;
         internal string Unit=>Cpu?"RAM":Shared?"Shared memory":"VRAM";
-        internal MemoryPlan(Machine pc,bool cpu,long? disk,long margin,long? workerLimit=null,long? cleanupRamLimit=null)
+        internal MemoryPlan(Machine pc,bool cpu,long? disk,long margin,long? workerLimit=null,long? cleanupRamLimit=null,bool loaded=false)
         {
             Pc=pc;
             Cpu=cpu||!pc.Vulkan||pc.Vram<=0;
@@ -125,7 +125,7 @@ namespace VoiceDesktop
             WorkerLimit=workerLimit;CleanupRamLimit=cleanupRamLimit;
             // The driver's free budget already excludes loaded weights. Do
             // not deduct them a second time when estimating a full launch.
-            if(!pc.ModelsPresent)
+            if(!pc.ModelsPresent && !loaded && !workerLimit.HasValue)
             {
                 Budget=Cpu?(pc.Ram>0?(long?)pc.FreeRam:null):pc.Budget;
                 if(Shared && pc.Ram>0)Budget=Math.Min(Budget??Pool,pc.FreeRam);
@@ -142,15 +142,19 @@ namespace VoiceDesktop
         internal long Available=>Math.Min(Pool,Budget??Pool);
         internal bool Fits(Model m)=>Pool==0 || Usage(m)<=Available;
         internal bool CanStayLoaded(Model writer,Model speech=null)=>Room(writer,speech,Budget);
-        // Models are never swapped during dictation, so a writer that cannot
-        // stay next to speech should not be installed. While free memory is
+        // Dictation keeps the speech model resident. If availability is
         // unknown, only warn about models that exceed the whole device.
         internal bool Clash(Model writer,Model speech)=>writer!=null&&speech!=null&&Pool>0&&
             !SeparateCpu(writer,speech)&&!Room(writer,speech,Budget??Pool);
-        private bool Room(Model writer,Model speech,long? free)
+        // A limit measured during a game is not a permanent property of the
+        // computer. Use capacity only to explain the warning, never to grant a load.
+        internal bool Possible(Model writer,Model speech)=>Pool<=0 || Room(writer,speech,Pool,false) ||
+            (!Cpu && writer.IsCleanup && Pc.Ram>=Catalog.CompactRamFloor &&
+            writer.bytes<=Catalog.CompactLimit && writer.bytes+Catalog.SeparateRamExtra<=Pc.Ram);
+        private bool Room(Model writer,Model speech,long? free,bool live=true)
         {
             long available=Math.Min(Pool,free??Pool);
-            if(WorkerLimit.HasValue)return writer.bytes<=WorkerLimit.Value &&
+            if(live && WorkerLimit.HasValue)return writer.bytes<=WorkerLimit.Value &&
                 (writer.IsCleanup||WorkerLimit.Value>Catalog.CompactLimit);
             // Mirror the worker's pre-load budget. Unknown availability never
             // qualifies a small PC to keep both models.

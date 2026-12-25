@@ -72,6 +72,18 @@ class Model {
     }
 public:
     bool gpu=false;
+#ifdef _WIN32
+    void gpuMemory(uint64_t& total,uint64_t& available) const {
+        if (!gpu) return;
+        const auto dev=ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+        auto base=GetModuleHandleW(L"ggml-base.dll");
+        if (!dev || !base || !GetProcAddress(base,"ggml_backend_dev_memory")) return;
+        auto read=symbol<decltype(&::ggml_backend_dev_memory)>(base,"ggml_backend_dev_memory");
+        size_t free=0,size=0;
+        read(dev,&free,&size);
+        if (free<=size) { total=size;available=free; }
+    }
+#endif
     Model(const Model&)=delete;
     Model& operator=(const Model&)=delete;
     explicit Model(bool cpu,const Profile& profile=defaultWriter,const std::string& file={}) {

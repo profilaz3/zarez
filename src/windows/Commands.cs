@@ -27,6 +27,7 @@ namespace VoiceDesktop
         // Choosing the open section again returns to its first page.
         private void OpenPage(string page)
         {
+            if(page=="knowledge"){KnowledgeSearch();return;}
             if(page=="recordings"&&route==page&&library!=null)ShowLibrary();else Go(page);
         }
         private IEnumerable<Command> MenuCommands()
@@ -38,7 +39,7 @@ namespace VoiceDesktop
             yield return Do("History","history",()=>Go("history"),"past dictations","Ctrl+3");
             yield return Do("Writing","pen-line",()=>Go("writing"),"polish summarize prompts","Ctrl+4");
             yield return Do("Dictionary","book-open",()=>Go("book"),"corrections words shortcuts","Ctrl+5");
-            yield return Do("Models","models",()=>Go("models"),"download speech writing","Ctrl+6");
+            yield return Do("Models","models",()=>Go("models"),"download switch speech writing","Ctrl+6");
             if(!SessionActive)
             {
                 yield return Do("Record a meeting","headphones",()=>StartFresh(true),"new recording call");
@@ -48,12 +49,16 @@ namespace VoiceDesktop
             else yield return Do("Open the current recording","headphones",()=>Go("recordings"),"meeting live");
             if(recordStage==RecordStage.Listening||recordStage==RecordStage.Paused)
                 yield return Do("Add a bookmark","bookmark",AddBookmark,"mark moment","Ctrl+B");
-            if(!first&&!SessionActive)yield return Do("Switch models","refresh-cw",()=>OpenSwitcher(false,pref.continuous!=0),"speech writing pair");
             yield return Do("Google Meet","video",()=>Go("googleMeet"),"chrome extension automatic");
+            yield return Do("Search","search",KnowledgeSearch,"knowledge ask find notes meetings transcript bookmarks dictations","Ctrl+Shift+F");
+            yield return Do("Live translation","audio-lines",LiveTranslation,"translate languages captions microphone");
+            yield return Do("Test with your voice","mic",()=>{Go("models");VoiceTest();},"compare speech models record sample accuracy");
             yield return Do("Microphone","mic",()=>Go("mic"),"input device test level");
             yield return Do("Statistics","chart-column",()=>Go("stats"),"words speed usage");
             yield return Do("Dictation buttons","keyboard",()=>Go("buttons"),"shortcut hotkey keys mouse");
             yield return Do("Voice commands","text-check",()=>Go("commands"),"new line paragraph");
+            yield return Do("Check for updates","refresh-cw",()=>{SettingsTab("Advanced");CheckUpdates(true);},"update version setup download");
+            yield return Do("Change model folder","hard-drive",PickModelFolder,"models location disk drive storage move");
             yield return Do("Open data folder","hard-drive",()=>Send("modelsFolder"),"settings models recordings storage backup");
             foreach(var t in tabs)
             {

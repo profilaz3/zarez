@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include <cstdint>
 
 namespace desktop {
 using std::wstring;
@@ -11,6 +12,7 @@ extern unsigned appearance;
 bool ready();
 bool take(WPARAM token,wstring& request);
 bool installed();
+bool trayUpdate(uint64_t now,const wchar_t* settings);
 void open(HWND owner,const wstring& page=L"home");
 void close();
 void send(const wstring& json);

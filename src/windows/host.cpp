@@ -148,6 +148,38 @@ bool installed(){
     return flags!=INVALID_FILE_ATTRIBUTES && !(flags&FILE_ATTRIBUTE_DIRECTORY);
 }
 bool ready(){return link && link->attached && !link->closing && window;}
+// The window checks updates itself. When only the tray is running, start
+// the managed checker if due. No network or waiting in the hook thread.
+bool trayUpdate(uint64_t now,const wchar_t* settings){
+    static Handle checker;
+    static uint64_t next=now+15000;
+    if(checker.value){
+        DWORD status=0;
+        if(WaitForSingleObject(checker.value,0)!=WAIT_OBJECT_0)return false;
+        GetExitCodeProcess(checker.value,&status);
+        checker.reset();
+        if(status==25){send(L"{\"updateReady\":1}");return true;}
+    }
+    if(now<next)return false;
+    next=now+2*60*60*1000;
+    if(link || !GetPrivateProfileIntW(L"Desktop",L"AutoUpdates",1,settings))return false;
+    wchar_t value[40]{};
+    GetPrivateProfileStringW(L"Desktop",L"LastUpdateCheck",L"",value,40,settings);
+    const auto last=std::wcstoull(value,nullptr,10);
+    FILETIME time{};
+    GetSystemTimeAsFileTime(&time);
+    const uint64_t ticks=(uint64_t(time.dwHighDateTime)<<32)+time.dwLowDateTime+504911232000000000ull;
+    if(last<=ticks && ticks-last<864000000000ull)return false;
+    auto file=path();
+    auto cmd=L"\""+file+L"\" --check-updates "+std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW info{};
+    info.cb=sizeof(info);
+    PROCESS_INFORMATION process{};
+    if(CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&info,&process)){
+        CloseHandle(process.hThread);checker.value=process.hProcess;
+    }
+    return false;
+}
 void send(const wstring& json){
     if(!ready())return;
     {

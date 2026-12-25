@@ -9,7 +9,8 @@ int main(int argc,char** argv) {
         std::cout<<"Speech models for @APP@ on Windows x64\n\n"
             "Choose a model on first launch or in Models. The app checks each\n"
             "download's size and SHA-256. For a manual install, verify the file\n"
-            "and put it in %LOCALAPPDATA%\\Zarez using the exact filename below.\n"
+            "and put it in the model folder shown in Models > This PC. The\n"
+            "default is %LOCALAPPDATA%\\Zarez. Keep the exact filename below.\n"
             "Refresh Models to see the file. Review the source and terms for\n"
             "each model before use. GGUF conversions by handy-computer.\n";
         for (const auto& m:speech::models) {

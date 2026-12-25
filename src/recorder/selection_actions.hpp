@@ -53,7 +53,7 @@ void showCard(const std::wstring& answer) {
     job={};
     hideIndicator();
 }
-constexpr auto crowded=L"Not enough memory. Choose a smaller writer in Models.";
+constexpr auto crowded=L"Not enough memory right now. Try again after closing other apps.";
 void think() {
     const auto* model=writer.general();
     if (!model) { refuse(L"Get a writer in Models to edit or ask about text"); return; }
@@ -75,7 +75,9 @@ void received(selected::Reading reading) {
     if (reading.text.size()>selection::maxText) { refuse(L"Select a shorter text"); return; }
     const auto* model=writer.general();
     if (!model) { refuse(L"Get a writer in Models to edit or ask about text"); return; }
-    if (resident && !placementFor(*model).keepSpeech) { refuse(crowded); return; }
+    // The fresh budget may still be in flight. think() checks it again
+    // after speech recognition, before launching the writer.
+    if (resident && !waitingForBudget && !placementFor(*model).keepSpeech) { refuse(crowded); return; }
     job.read=true;
     job.source=std::move(reading);
     if (job.heard) think();

@@ -7,6 +7,18 @@
 #include <string_view>
 
 int main() {
+    memory::Pressure pressure;
+    constexpr uint64_t gib=1ULL<<30;
+    assert(!pressure.observe(12*gib,2*gib,1000));
+    assert(!pressure.observe(12*gib,0,3000)); // A short spike.
+    assert(!pressure.observe(0,0,5000)); // Missing telemetry.
+    assert(!pressure.observe(12*gib,gib/2,7000));
+    assert(pressure.observe(12*gib,gib/2,9000));
+    assert(!pressure.observe(12*gib,gib/2,19000)); // Recording interrupted polling.
+    assert(!pressure.observe(24*gib,2*gib,21000));
+    assert(!pressure.observe(4*gib,gib/2,23000));
+    assert(!pressure.observe(4*gib,0,25000));
+    assert(pressure.observe(4*gib,0,27000));
     using namespace speech;
     static_assert(std::size(models)==20);
     static_assert(!streams(nullptr) && !streams(&original));

@@ -70,8 +70,8 @@ namespace VoiceDesktop
             {PromptError("Complete both example fields or turn examples off.");return;}
             if(!test && (writeMode!=3&&data.lab.readable==0 || d.Same(data.lab.saved[writeMode])))return;
             var model=data.Find(d.model);
-            if(model==null){ChooseModel(false,true);return;}
-            if(!model.Local && (test||data.lab.saved[writeMode].model!=d.model)){OfferWriter(model);return;}
+            if(model==null){BrowseWriters();return;}
+            if(!model.Local && (test||data.lab.saved[writeMode].model!=d.model)){BrowseWriters();return;}
             if(test && String.IsNullOrWhiteSpace(sample)){sourceText?.Focus();Notify("Type or record a sample first.");return;}
             if(test&&data.speech.vc==0){RuntimeHelp();return;}
             var run=new TestRun{mode=writeMode,prompt=d,sample=sample};
@@ -135,8 +135,9 @@ namespace VoiceDesktop
             var mode=Segment(new[]{"Clean up","Polish","Summarize"},Array.IndexOf(modes,n),i=>{writeMode=modes[i];Render();});
             var edit=n==3?Tool("info","About this cleanup model",EditPrompt):
                 compact?Tool("pen-line","Edit prompt",EditPrompt):Act("Edit prompt",EditPrompt,"pen-line");
-            var select=Dropdown(model==null?"Choose writer":ModelName(model),"models","Choose writing model",()=>ChooseModel(false,true));
-            Help(select,"Choose and compare writing models");
+            var select=Link(model==null?"Try a writer":ModelName(model),BrowseWriters,"arrow-right");
+            NameOf(select,"Try another writing model");
+            Help(select,"Choose a model in Models. Only Save changes the default for this task.");
             var save=Act("Save",SavePrompt,"check",dirty);
             save.ToolTip=(n==3?"Save cleanup model":"Save prompt and model for "+ModeName(n))+"  ·  Ctrl+S";
             var revert=Tool("rotate-ccw","Revert to saved settings",()=>{drafts[n]=data.lab.saved[n].Clone();Render();});
@@ -148,10 +149,10 @@ namespace VoiceDesktop
             var source=sourceText=DraftText(sample,"Sample dictation");
             source.MaxLength=131072;
             var count=Label(Words(sample),12,Muted);
-            var run=Act(testing!=null?"Stop test":model?.Local==true?"Test":n==3?"Download":"Get writer",
+            var run=Act(testing!=null?"Stop test":model?.Local==true?"Test":"Find a writer",
                 ()=>{if(testing!=null)Send("cancelTest");else TryPrompt();},
                 testing!=null?"square":model?.Local==true?"play":"arrow-down-to-line",true);
-            Help(run,testing!=null?"Stop this test":model?.Local==true?"Test  ·  Ctrl+Enter":"Download the selected writing model");
+            Help(run,testing!=null?"Stop this test":model?.Local==true?"Test  ·  Ctrl+Enter":"Choose a writing model to test");
             var sampleTitle=Pair(Label("Original",16,Ink,600),Inline(example,record));
             var editor=Field(source,"Type, paste or record…");
             editor.BorderThickness=All(0);editor.Padding=All(0);
@@ -204,8 +205,10 @@ namespace VoiceDesktop
             var active=data.Find(transfer);
             FrameworkElement transferUI=active==null?null:Box(Stack(Pair(Label(active.name,14,Ink,550),
                 Link("Cancel",()=>Send("cancelModel"))),Progress(active)),Paper,14,All(15),Edge);
-            return Stack(Header("Writing",pref.continuous!=0?null:
-                    Inline(compact?null:MarginOf(Label("After recording",13,Muted),0,0,9),OutputChoice())),
+            var compare=compact?Tool("chart-column","Compare writers",()=>CompareWriters(false)):
+                Act("Compare writers",()=>CompareWriters(false),"chart-column");
+            meters.Add(()=>compare.IsEnabled=!busy&&!LabBusy);
+            return Stack(Header("Writing",compare),
                 bar,prompt==null?null:MarginOf(prompt,2,10,0),Space(16),
                 d.model=="aion"?MarginOf(Note("Aion adds its name, knowledge cutoff and today’s date to the prompt."),0,0,0,12):null,
                 n!=3&&data.lab.readable==0?MarginOf(Note("Check WritingPrompts.tsv and restart to save changes."),0,0,0,12):null,

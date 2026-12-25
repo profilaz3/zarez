@@ -1,5 +1,13 @@
 @APP@ for Windows x64
 
+Install or update
+
+Quit @APP@ from its tray menu before updating. Setup offers Program Files
+and My user folder. Choose Move and update @APP@ to migrate a standard
+per-user installation to Program Files. Windows asks for administrator
+permission for that folder. Settings, history, recordings and models stay
+in your Windows profile unless you choose a different model folder.
+
 First launch
 
 Setup installs the app with no model files. @APP@ opens with a
@@ -26,37 +34,95 @@ Overview shows the task, language support and estimated memory on this
 PC. Compare puts two alternatives side by side. Choose the right-hand
 model to change the comparison. Technical contains file details,
 licensing and reference checks. Back keeps your search and selection.
-Expand the GPU and CPU rows in Models to check available memory.
-
-Models checks this PC locally. Sizes use decimal MB or GB. The bars
-estimate peak memory in GiB for short recordings with both models
-loaded. Select the heading for details.
-If GPU memory is tight, cleanup can run on the CPU while speech stays
-on the GPU. Refresh after closing other apps or freeing disk space.
-
-The writing model loads while you speak and is ready when you stop. Both
-models stay in memory. Models warns you about a writing model that does
-not fit next to your speech model. Don't install it: Zarez would keep
-your text as dictated. A smaller speech or writing model can fit.
 
 Switch models
 
-In Standard, select the model name or press Ctrl+M. Speech lets you
-switch one model, search by name or task and filter by language. The
-Pairs tab names speech and writing models that work together. Keep speech model
-lets you compare writers with your current speech model. Download sizes
-exclude installed files. Changing a pair waits for both downloads.
-Speech only turns off automatic writing.
+Open Models in the sidebar or press Ctrl+M. Speech and
+Writing appear side by side. Search by name, task or language. Use
+selects an installed file. Download gets a missing file and selects it
+after verification. Changing speech keeps your writing choice.
 
-Dictate > Language sets the spoken language on compatible models.
+Choose Original, Clean up, Polish or Summarize under After recording.
+If the task needs a model, choose one in the Writing column. The previous
+mode stays active until the new model is ready. Original keeps your
+transcript without running a writer.
+
+Models > This PC shows the GPU, CPU, disk space and memory estimates.
+File sizes use decimal MB or GB. Memory uses GiB. Select the estimate
+heading for details. The total capacity can be higher than the memory
+available while a game or another program is running.
+
+@APP@ checks again automatically when memory is low and before loading
+a writer alongside speech. If there is still too little memory, it
+keeps the original transcript. Cleanup can use the CPU when GPU memory
+is tight. If the models exceed the PC's capacity, choose a smaller one.
+
+Settings > Text > Language sets the spoken language on compatible models.
 Multilingual Parakeet and Voxtral Mini Realtime detect it automatically.
 Multitalker adds speaker labels in Standard mode. Review those labels,
 especially for similar voices.
 
 In Settings > Advanced, Release after inactivity applies to both speech
 and writing. Choose 5, 10 or 30 minutes, 1 or 2 hours, or Never. Never
-disables the idle timer. Release still works, and changing a model or
-making room for another one can unload it. Files stay on disk.
+disables the idle timer. Models > This PC > Unload models releases both
+now. When free GPU memory stays low for two checks, @APP@ releases both
+idle models, even in the tray. This waits for active work to finish.
+The next recording or writing task reloads the models it needs.
+
+Model storage
+
+Models > This PC > Change folder and Settings > Advanced > Change folder
+let you choose a local folder, for example D:\Models\Zarez. You can
+choose it before downloading anything. Speech files go in this folder
+and writing files in its Writing subfolder. @APP@ checks the copied
+files before switching. It leaves other files alone. A cancelled move
+can leave verified copies in the new folder. You can reuse them by
+trying again. Keep the drive connected while using those models.
+
+Test with your voice
+
+In Models, choose Test with your voice. Read the sentence or replace it
+with one in your spoken language. Clear it to compare without a reference.
+Stop and compare runs installed compatible models on the same sample.
+Load and transcription times are separate. Word edits ignore punctuation
+and capitalization. They describe this sample only. Use model changes
+your selection. The sample lasts up to 20 seconds and stays in memory.
+
+Learn from corrections
+
+By default, repeating a spelling change in two different dictations
+suggests a Dictionary entry. Use spoken replacements or edit a History
+result before copying it. Review or dismiss suggestions in Dictionary.
+Only entries you save affect future dictation. Unreviewed suggestions
+last until you quit. See Settings > Text to turn suggestions off.
+
+Include edits in other apps is optional and off by default. If enabled,
+the next dictation in the same field within two minutes can compare a
+short piece of text before the caret with the last insertion. Some apps
+do not expose their text. No keystroke log is kept.
+
+Search
+
+Press Ctrl+Shift+F or select Search. Type a phrase to search saved
+dictations, recordings, meeting recaps, personal notes and bookmarks.
+Ask or Enter finds passages that may answer a question. With Bonsai 2
+4B installed, it can choose the closest quotes. Open a result to see
+the source. Searches stay on this PC. There is no separate index on disk.
+
+Live translation
+
+Choose Live translation on Dictate. Choose the spoken language and an
+output language, then Start translation. Speak in short sentences and
+pause between them. The selected speech model and a general writing
+model run locally. Accuracy and speed vary by model and language.
+Check the original and translation before sharing. Stop finishes any
+queued phrases. Closing the dialog discards both texts. No translation
+session is added to History. Sessions last up to 30 minutes.
+
+Type in another app is optional. After Start, click an editable field
+within ten seconds. Moving to a different field stops typing. Captions
+remain available if typing is unavailable. Stop from the tray or return
+to @APP@ and use Stop. Copy translation copies the translated text.
 
 Themes
 
@@ -73,10 +139,11 @@ Cohere models have a Text style setting under Settings > Text. With
 After recording set to Original, Clean removes common hesitations and
 Verbatim keeps spoken wording. Both work without a writing download.
 
-For more editing, go to Models > Cleanup models. Search by use case,
-filter by language or sort by first result, warm speed, checks or size.
-Download one, then choose Clean up under After recording. Choosing a
-model alone leaves automatic editing off if it was off.
+For small corrections, choose Clean up under After recording in Models.
+To try another cleaner, open Writing, choose Clean up and click the
+current model name. Search by language or task, or sort by file size,
+time to first edit, warm edit time or checks. Choose Save in Writing
+when you want to keep the change.
 
 ScribeKey Fast by ScribeKey    Everyday English, corrections and lists
 Sotto 350M                     Short notes and small downloads
@@ -88,8 +155,8 @@ detail right. History keeps the original text next to the edited one.
 If an edit fails a protection check, Zarez keeps the original.
 
 Load measures startup. First includes load and the first finished edit.
-Warm measures later edits with the model in memory. In Models, choose a
-writer to find Compare writers.
+Warm measures later edits with the model in memory. Open Writing and
+choose Compare writers.
 Test this PC uses one fresh load and three more edits per installed
 cleaner. Include Polish adds the selected and default general writers
 when installed. Testing releases the last model afterward.
@@ -291,7 +358,13 @@ If a driver gives you trouble, quit and run Start on CPU.cmd.
 https://learn.microsoft.com/en-us/dotnet/framework/install/
 https://aka.ms/vs/17/release/vc_redist.x64.exe
 
-To update, run the new Setup file, or quit from the tray and extract the
+With automatic updates on, @APP@ checks GitHub daily while running. It downloads
+a newer stable installer or portable ZIP, checks its size and SHA-256,
+and waits for you to choose when to install. Settings > Advanced has
+the switch, Check now, and Quit and run Setup or Show ZIP.
+https://github.com/profilaz3/zarez/releases
+
+To update manually, run the new Setup file or quit and extract the
 new ZIP. Either can go in any folder. Your settings, history, recordings
 and models stay, because they are kept apart from the program. If another
 copy is still running, @APP@ offers to close it and continue here.
@@ -308,13 +381,14 @@ are kept in a folder named Replaced with the date.
 
 Your data
 
-Speech and writing run locally. Internet access is needed to download
-files. The app checks download sizes and SHA-256 digests. For manual
-installation see Speech-Models.txt and Writing\MODELS.txt. Put the
-speech file in the data folder and the writer in its Writing folder, then
-refresh.
+Speech, writing, translation and search run locally. Internet access is
+used to download models and to check for and download updates. The app
+checks download sizes and SHA-256 digests. For manual model installation,
+see Speech-Models.txt and Writing\MODELS.txt. Put the
+speech file in your model folder and the writer in its Writing folder, then
+open Models > This PC > Refresh.
 
-Everything you create is in %LOCALAPPDATA%\Zarez. Open it with Settings >
+Your app data is in %LOCALAPPDATA%\Zarez. Open it with Settings >
 Advanced > Data folder. Recordings and dictation history are plain,
 unencrypted files. History is kept when you quit. To clear it on every
 quit, turn off Settings > General > Save after quitting. Turning it off
@@ -323,5 +397,5 @@ deletes DictationHistory.tsv.
 Use the original Setup file or portable ZIP when sharing the app.
 The data folder can contain your recordings, dictation history,
 settings, statistics, dictionary, saved prompts and models. Uninstall
-leaves it in place. Delete it yourself to remove everything.
+leaves your data and any separate model folder in place.
 Third-party licenses are in licenses and Writing.

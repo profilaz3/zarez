@@ -1,4 +1,5 @@
 #include "windows/meetings/SessionAudio.hpp"
+#include "windows/meetings/SpeechChunks.hpp"
 #include <cassert>
 #include <iostream>
 using namespace meetings;
@@ -75,7 +76,40 @@ static void checkLimit(bool meeting) {
     std::cout<<(meeting?"Meeting":"Dictation")<<" timeline, "<<count<<" sections, "
              <<last<<" samples, two endpoint markers preserved.\n";
 }
+static void checkTranslation() {
+    Samples mic;
+    SpeechChunks chunks;
+    std::vector<Audio> delivered;
+    auto receive=[&](Audio block){delivered.push_back(std::move(block));};
+    auto input=[&](short sample,int count) {
+        Audio block(511,sample);
+        while (count>0) {
+            auto n=std::min(count,511);
+            mic.append(block.data(),n);
+            count-=n;
+            chunks.feed(mic,false,receive);
+        }
+    };
+    input(0,rate*6);input(1500,rate/20);input(0,rate*2);
+    assert(delivered.empty()); // brief clicks and quiet pages
+    input(1000,rate*2);input(0,rate/3);input(900,rate/2);
+    assert(delivered.empty()); // a short pause stays in the sentence
+    input(0,rate);
+    assert(delivered.size()==1);
+    assert(std::count(delivered[0].begin(),delivered[0].end(),1000)==rate*2);
+    assert(std::count(delivered[0].begin(),delivered[0].end(),900)==rate/2);
+    input(2000,rate*29+79);
+    assert(delivered.size()==3); // upper limit even without any pauses
+    chunks.feed(mic,true,receive);
+    chunks.feed(mic,true,receive);
+    assert(delivered.size()==4 && delivered.back().back()==2000);
+    size_t counted=0;
+    for (const auto& clip:delivered) counted+=std::count(clip.begin(),clip.end(),2000);
+    assert(counted==rate*29+79); // no missing or duplicated samples at Stop
+    std::cout<<"Live phrase boundaries, silence, long speech and final flush passed.\n";
+}
 int main() {
+    checkTranslation();
     checkClock();
     checkTimeline();
     checkLimit(true);

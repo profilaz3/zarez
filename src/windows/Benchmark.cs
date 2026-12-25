@@ -190,7 +190,7 @@ namespace VoiceDesktop
                 testStatus.Length!=0?testStatus:keys.Length==0?"Download a model to measure it here.":
                 keys.Length==1?ModelName(data.Find(keys[0]))+"   ·   25 words":keys.Length+" models   ·   25 words each";
             local.Children.Add(Pair(Stack(Label("This PC",16,Ink,610),Space(4),Note(status)),keys.Length==0&&!Timing?
-                Link("Choose model",()=>ChooseModel(false,false),"arrow-right"):actions));
+                Link("Choose model",()=>Go("models"),"arrow-right"):actions));
             if(visible.Length!=0)
             {
                 local.Children.Add(Space(6));

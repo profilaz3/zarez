@@ -10,6 +10,7 @@ flags=(-std=c++17 -O2 -Wall -Wextra -Werror -static "${include[@]}")
 "$compiler" "${flags[@]}" test_media_windows.cpp -o "$tmp/media.exe" -lole32 -luuid -lruntimeobject
 "$compiler" "${flags[@]}" test_controller_windows.cpp -o "$tmp/controller.exe" -lhid
 "$compiler" "${flags[@]}" test_prompt_windows.cpp -o "$tmp/prompts.exe"
+"$compiler" "${flags[@]}" test_budget_windows.cpp -o "$tmp/budget.exe"
 "$compiler" "${flags[@]}" test_audio_files_windows.cpp -o "$tmp/audio.exe" -lole32 -luuid
 "$compiler" "${flags[@]}" -DUNICODE test_earlier_windows.cpp -o "$tmp/earlier.exe" -lole32 -luuid -lshell32
 printf '1 ICON "%s/windows/App.ico"\n' "$(cd ../src && pwd)" > "$tmp/icon.rc"
@@ -18,6 +19,7 @@ x86_64-w64-mingw32-windres --preprocessor=x86_64-w64-mingw32-gcc-posix \
 "$compiler" "${flags[@]}" -DUNICODE IndicatorTests.cpp \
     "$tmp/icon.o" -o "$tmp/indicator.exe" -lgdi32 -luser32
 (cd "$tmp" && "${WINELOADER:-wine}" ./prompts.exe)
+"${WINELOADER:-wine}" "$tmp/budget.exe"
 "${WINELOADER:-wine}" "$tmp/indicator.exe"
 "${WINELOADER:-wine}" "$tmp/media.exe"
 "${WINELOADER:-wine}" "$tmp/controller.exe"

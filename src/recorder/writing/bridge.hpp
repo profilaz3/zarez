@@ -49,9 +49,9 @@ wstring writingState() {
     const auto& config=writer.prompts.config;
     auto field=[](const std::string& s) { return q(decode(s,false)); };
     ULARGE_INTEGER space{};
-    const bool known=GetDiskFreeSpaceExW(L".",&space,nullptr,nullptr)!=FALSE;
+    const bool known=GetDiskFreeSpaceExW(ModelClient::weightsFolder.c_str(),&space,nullptr,nullptr)!=FALSE;
     const auto written=installer.current?installer.progress():0;
-    return L"\"speech\":{\"selected\":"+field(speechModel?speechModel->key:"")+
+    return L"\"speech\":{\"folder\":"+q(ModelClient::weightsFolder)+L",\"selected\":"+field(speechModel?speechModel->key:"")+
         L",\"preparing\":"+field(setup.speech?setup.speech->key:"")+
         L",\"pair\":"+to_wstring(setup.pair?1:0)+
         L",\"extra\":"+field(setup.extra?setup.extra->key:"none")+
@@ -240,7 +240,7 @@ void startSetup(const Args& a) {
     auto missing=[](const assets::Model* m){return m && !writing::localWeights(*m)?m->bytes:0;};
     ULARGE_INTEGER free{};
     const auto bytes=missing(voice)+missing(extra);
-    if (bytes && GetDiskFreeSpaceExW(L".",&free,nullptr,nullptr) && free.QuadPart<bytes+writing::diskReserve) {
+    if (bytes && GetDiskFreeSpaceExW(ModelClient::weightsFolder.c_str(),&free,nullptr,nullptr) && free.QuadPart<bytes+writing::diskReserve) {
         fail(L"Free disk space or choose smaller models.");
         return;
     }

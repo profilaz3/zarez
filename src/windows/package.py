@@ -93,6 +93,9 @@ def stage_files(build: Path, work: Path) -> dict[str, Path]:
         text = source.read_text(encoding="utf-8").replace("@APP@", APP)
         if name == "Writing/MODELS.txt":
             text = compact_writers(text, build / "writers.tsv")
+            text = text.replace(r"in %LOCALAPPDATA%\Zarez\Writing.",
+                                "in the Writing subfolder of the model folder shown in Models > This PC.\n"
+                                r"The default is %LOCALAPPDATA%\Zarez\Writing.")
         if name != "README.txt":
             text = text.replace("Cohere Dictation", APP).replace("CohereDictation.exe", APP + ".exe")
         if name.endswith(".html"):

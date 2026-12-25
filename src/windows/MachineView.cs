@@ -61,16 +61,17 @@ namespace VoiceDesktop
             string reason=!pc.Vulkan?"No compatible Vulkan device was confirmed. Estimates use the CPU.":
                 plan.Cpu?"CPU mode is active.":plan.Shared?"The GPU shares system memory.":
                 "Speech uses dedicated GPU memory.";
-            string budget=pc.Budget.HasValue?"\nAvailable at detection   "+MemoryPlan.Size(pc.Budget.Value):"";
+            string budget=pc.Budget.HasValue?"\nAvailable at last check   "+MemoryPlan.Size(pc.Budget.Value):"";
             return Stack(Part("GPU",gpu,gpuSize,reason+budget),
                 Part("CPU",pc.Cpu,pc.Ram>0?MemoryPlan.Size(pc.Ram)+" RAM":"",
                     pc.Threads+" logical processors"+
-                    (pc.FreeRam>0?"\nAvailable RAM   "+MemoryPlan.Size(pc.FreeRam):"")),
+                    (pc.FreeRam>0?"\nAvailable RAM at last check   "+MemoryPlan.Size(pc.FreeRam):"")),
                 installed==null?null:Part("Disk",installed,free,storageHint));
         }
 
-        protected static string Crowded(Model writer,Model voice)=>"Don't install "+ModelName(writer)+" on this PC. It doesn't fit in memory with "+
-            ModelName(voice)+", so your text would stay as dictated.";
+        protected static string Crowded(MemoryPlan plan,Model writer,Model voice)=>plan.Possible(writer,voice)?
+            "Low free memory for "+ModelName(writer)+" right now. Zarez will check again automatically.":
+            ModelName(writer)+" needs more memory alongside "+ModelName(voice)+". Choose a smaller model.";
         // The two bars share one physical scale. Both models stay loaded.
         protected static FrameworkElement Estimates(MemoryPlan plan,Model voice,Model writer,bool animate=false)
         {
@@ -79,13 +80,13 @@ namespace VoiceDesktop
             bool together=writer!=null&&!separate,clash=plan.Clash(writer,voice);
             bool limited=plan.Limited(voice,writer);
             bool uncertain=plan.Pool<=0 || !plan.Cpu && !plan.Budget.HasValue && !plan.WorkerLimit.HasValue && !plan.Pc.ModelsPresent;
-            string state=limited?MemoryPlan.Size(plan.Available)+" available":uncertain?"Budget unknown":"";
+            string state=limited?MemoryPlan.Size(plan.Available)+(plan.Budget.HasValue?" available":" total"):uncertain?"Budget unknown":"";
             string policy=separate?"Cleanup uses the CPU so the speech model can stay on the GPU.":
                 "";
             if(plan.Shared)policy+=" The GPU shares system RAM.";
             if(uncertain)policy+=" Free memory is unknown. Zarez checks again when loading.";
             else if(plan.Pc.ModelsPresent)policy+=" The scale uses total capacity while a model is loaded.";
-            if(limited)policy="The estimate exceeds available memory. Choose a smaller model or close other apps.\n"+policy;
+            if(limited)policy=(clash?Crowded(plan,writer,voice):"Close other apps or choose a smaller model.")+"\n"+policy;
             policy=policy.Trim();
             string figures=writer==null?"Speech   "+MemoryPlan.Approx(speech):
                 separate?"Speech on GPU   "+MemoryPlan.Approx(speech)+"\nCleanup on CPU   "+MemoryPlan.Approx(writing):
@@ -153,7 +154,7 @@ namespace VoiceDesktop
                 return Describe(row,detail);
             }
             var warning=clash?Row((MarginOf(new Glyph("alert",16,Warn),0,1,8),0),
-                (Label(Crowded(writer,voice).Replace("Don't install",writer.Local?"Don't use":"Don't install"),13,Warn,540,true),-1)):null;
+                (Label(Crowded(plan,writer,voice),13,Warn,540,true),-1)):null;
             return Stack(headline,warning==null?null:MarginOf(warning,0,3,0,5),Space(4),Line(separate?"Speech · GPU":"Speech",speech,false),
                 writer==null?null:separate?Line("Cleanup · RAM",writing,true):Line(writer.IsCleanup?"Speech + cleanup":"Speech + writing",both,true),
                 MarginOf(panel,0,10));

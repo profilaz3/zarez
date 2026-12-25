@@ -42,8 +42,8 @@ lines.extend(['default:', '#if WINDOW_TESTS',
 (DEST / 'app.rc').write_text(f'''1 ICON {literal((DEST / "app.ico").resolve().as_posix())}
 1 24 {literal((ROOT / "windows/App.manifest").as_posix())}
 1 VERSIONINFO
-FILEVERSION 2026,12,23,23
-PRODUCTVERSION 2026,12,23,23
+FILEVERSION 2026,12,25,25
+PRODUCTVERSION 2026,12,25,25
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -52,9 +52,9 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "{name} for Windows\\0"
-      VALUE "FileVersion", "2026.12.23.23\\0"
+      VALUE "FileVersion", "2026.12.25.25\\0"
       VALUE "ProductName", "{name}\\0"
-      VALUE "ProductVersion", "2026.12.23.23\\0"
+      VALUE "ProductVersion", "2026.12.25.25\\0"
       VALUE "OriginalFilename", "{name}.exe\\0"
     END
   END
@@ -70,8 +70,8 @@ END
 [assembly: AssemblyProduct("{name}")]
 [assembly: AssemblyTitle("{name}")]
 [assembly: AssemblyDescription("Local voice dictation for Windows")]
-[assembly: AssemblyVersion("2026.12.23.23")]
-[assembly: AssemblyFileVersion("2026.12.23.23")]
+[assembly: AssemblyVersion("2026.12.25.25")]
+[assembly: AssemblyFileVersion("2026.12.25.25")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 ''')
 

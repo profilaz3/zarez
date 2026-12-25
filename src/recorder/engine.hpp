@@ -33,6 +33,7 @@ class Engine {
     decltype(&::transcribe_device_count) transcribe_device_count=nullptr;
     decltype(&::transcribe_device_get) transcribe_device_get=nullptr;
     decltype(&::transcribe_device_get_info) transcribe_device_get_info=nullptr;
+    transcribe_device_t selectedDevice=nullptr;
     decltype(&::transcribe_device_info_init) transcribe_device_info_init=nullptr;
     decltype(&::transcribe_full_text) transcribe_full_text=nullptr;
     decltype(&::transcribe_init_backends_ex) transcribe_init_backends_ex=nullptr;
@@ -67,6 +68,14 @@ public:
     std::string device;
     uint64_t gpuTotal=0,gpuFree=0;
     bool shared=false; // the graphics adapter uses system memory
+    uint64_t freeOnDevice(uint64_t* capacity=nullptr) const {
+        transcribe_device_info info;
+        transcribe_device_info_init(&info);
+        if (!selectedDevice || transcribe_device_get_info(selectedDevice,&info)!=TRANSCRIBE_OK ||
+            info.memory_total!=gpuTotal || info.memory_free>gpuTotal) return 0;
+        if (capacity) *capacity=info.memory_total;
+        return info.memory_free;
+    }
     // `found` runs once the device is known and before the weights load.
     template<typename Found> void load(bool cpu,const assets::Model& weights,Found found) {
         runtime=LoadLibraryExW(L"transcribe.dll",nullptr,LOAD_LIBRARY_SEARCH_APPLICATION_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -114,6 +123,7 @@ public:
             }
         }
         if (!options.device) throw std::runtime_error(cpu ? "CPU runtime unavailable." : "No Vulkan GPU available. Check your graphics driver.");
+        selectedDevice=options.device;
         if (!cpu && speech::streamKind(weights.key)==speech::Stream::Realtime) {
             // The decoder allocates both KV rings at stream_begin, after
             // launch has reported success. Avoid a late first-feed OOM on

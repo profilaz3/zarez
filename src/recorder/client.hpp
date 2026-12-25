@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include <mutex>
+#include <optional>
 
 // All model, driver and shader allocations belong to the child process.
 // Closing the request pipe terminates the idle worker and frees its GPU context.
@@ -18,6 +19,15 @@ class ModelClient {
     } process, reader, writer;
     std::mutex processLock;
     bool closed=false;
+    bool checking=false;
+    std::optional<channel::Budget> budget;
+    void readBudget() {
+        channel::Budget value;
+        checking=false;
+        if (!channel::transfer(reader.h,&value,sizeof(value),false))
+            throw std::runtime_error("Model worker disconnected.");
+        budget=value;
+    }
     std::string response() {
         std::string s;
         if (!channel::receive(reader.h,s) || s.empty()) throw std::runtime_error("Model process exited.");
@@ -25,10 +35,21 @@ class ModelClient {
         return s.substr(1);
     }
 public:
-    void release() {
+    // Only the inference children change working directory. The host keeps
+    // its settings and recordings in the user's data folder.
+    static inline std::wstring weightsFolder=L".\\";
+    void release(bool wait=false) {
+        checking=false;
+        budget.reset();
         writer.reset();
         reader.reset();
         std::lock_guard<std::mutex> lock(processLock);
+        // Comparing large models is sequential. Only a background caller
+        // may wait for a previous worker to return its memory to the OS.
+        if (wait && process.h && WaitForSingleObject(process.h,5000)==WAIT_TIMEOUT) {
+            TerminateProcess(process.h,1);
+            WaitForSingleObject(process.h,1000);
+        }
         process.reset();
     }
     // The UI can interrupt only this client's child, even while launch()
@@ -45,6 +66,28 @@ public:
             closed=true;
         }
         interrupt();
+    }
+    // The idle worker answers with one fixed-size snapshot. Never wait
+    // on the window thread for a driver query or overlap two pipe requests.
+    bool checkBudget(bool writing=false) {
+        if (checking || budget) return false;
+        channel::Request req{0,channel::Operation::Budget,{}};
+        // An empty length-prefixed packet is the writer's idle probe.
+        checking=channel::transfer(writer.h,&req,writing?sizeof(DWORD):sizeof(req),true);
+        return checking;
+    }
+    std::optional<channel::Budget> takeBudget() {
+        if (checking) {
+            DWORD bytes=0;
+            if (!PeekNamedPipe(reader.h,nullptr,0,nullptr,&bytes,nullptr)) {
+                checking=false;
+                return channel::Budget{};
+            }
+            if (bytes<sizeof(channel::Budget)) return {};
+            try { readBudget(); }
+            catch (const std::runtime_error&) { return channel::Budget{}; }
+        }
+        return std::exchange(budget,std::nullopt);
     }
     // Process creation is separate from waiting for weights and device
     // initialization. A recording can get a head start without a pipe read.
@@ -81,7 +124,7 @@ public:
         const bool started=UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 handles,sizeof(handles),nullptr,nullptr) &&
             CreateProcessW(path.c_str(),cmd.data(),nullptr,nullptr,TRUE,EXTENDED_STARTUPINFO_PRESENT|CREATE_NO_WINDOW,
-                nullptr,nullptr,&si.StartupInfo,&pi);
+                nullptr,weightsFolder.c_str(),&si.StartupInfo,&pi);
         DeleteProcThreadAttributeList(si.lpAttributeList);
         if (!started) throw std::runtime_error("Cannot start the model worker.");
         CloseHandle(pi.hThread);
@@ -118,10 +161,15 @@ public:
         }
     }
     std::string transform(const std::string& request) {
+        if (checking) readBudget();
+        budget.reset(); // A reading from before the rewrite is already stale.
         if (!channel::send(writer.h,request)) throw std::runtime_error("Model process disconnected.");
         return response();
     }
     std::string request(const Audio& audio,channel::Operation op,std::string_view language={}) {
+        // Stop can beat the next UI tick. Consume the outstanding limit here
+        // on the inference thread before reading a transcript from this pipe.
+        if (checking) readBudget();
         channel::Request req{DWORD(audio.size()),op,{}};
         if (language=="auto") req.language[0]=1;
         else if (language.size()<sizeof(req.language))

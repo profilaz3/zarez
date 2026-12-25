@@ -20,6 +20,8 @@ namespace VoiceDesktop
 #if WINDOW_TESTS
             return WindowTests.Run(args);
 #else
+            if(args.Length==2&&args[0]=="--check-updates"&&Int32.TryParse(args[1],out int owner))
+                return AppUpdate.Tray(owner);
             if (args.Length<1 || args.Length>3 || args[0]!="--desktop"&&args[0]!="--answer")return 0;
             if(args.Length>=2&&Int32.TryParse(args[1],out int initial))Theme.Apply(initial);
             if(args[0]=="--answer")return AnswerCard.Run();
@@ -68,7 +70,7 @@ namespace VoiceDesktop
         private State data;
         private Prefs pref => data.settings;
         private Message live=new Message{live="idle"};
-        private bool busy => live.live!="idle" && live.live!="testing";
+        private bool busy => toolBusy || live.live!="idle" && live.live!="testing";
         private bool recording => live.live=="recording" || live.live=="learning" || live.live=="waiting";
         private bool first => String.IsNullOrEmpty(data.speech.selected);
         private bool narrow => ActualWidth<934;
@@ -130,9 +132,21 @@ namespace VoiceDesktop
                 Render();
             };
             PreviewKeyDown+=Keys;
+#if !WINDOW_TESTS
+            Activated+=(s,e)=>RefreshMemory(true);
+            memoryTimer.Tick+=(s,e)=>RefreshMemory(false);
+            memoryTimer.Start();
+            Loaded+=(s,e)=>StartUpdates();
+#endif
             Closing+=(s,e)=>{
+                if(pipe.Ended&&toolBusy)
+                {
+                    toolRequest.TrySetResult("The recorder closed.");
+                    CancelTool();
+                }
+                if(toolBusy){Notify("Finish or cancel the current task first.");e.Cancel=true;return;}
                 if(!MayCloseRecordings()||!MayClosePrompts()){e.Cancel=true;return;}
-                closing=true;toastTimer.Stop();CloseRecordings();
+                closing=true;updates.Stop();updateJob?.Cancel();memoryTimer.Stop();toastTimer.Stop();CloseRecordings();
             };
         }
 #if WINDOW_TESTS
@@ -176,6 +190,8 @@ namespace VoiceDesktop
             if(data==null)return;
             if(e.Key==Key.Escape && sheet!=null){Leave();e.Handled=true;return;}
             if(preparing)return;
+            if(sheet==null&&started&&e.Key==Key.F&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift))
+            {KnowledgeSearch();e.Handled=true;return;}
             if(sheet==null&&e.Key==Key.B&&Keyboard.Modifiers==ModifierKeys.Control&&
                 (recordStage==RecordStage.Listening||recordStage==RecordStage.Paused)){AddBookmark();e.Handled=true;return;}
             if(route=="recordings"&&sheet==null&&RecordingKeys(e))return;
@@ -188,9 +204,8 @@ namespace VoiceDesktop
                 case Key.OemComma: Go("settings");break;
                 case Key.K: if(!started)return; CommandMenu();break;
                 case Key.M:
-                    if(route!="home"&&route!="models")return;
                     if(first)OpenGuide();
-                    else if(started)OpenSwitcher(false,pref.continuous!=0);
+                    else if(started){Go("models");search?.Focus();search?.SelectAll();}
                     break;
                 case Key.F: if(search==null)return; search.Focus();search.SelectAll();break;
                 case Key.Enter: if(route!="writing")return; TryPrompt();break;
@@ -199,8 +214,9 @@ namespace VoiceDesktop
             }
             e.Handled=true;
         }
-        private void Go(string dest,bool refresh=true)
+        private void Go(string dest,bool refresh=true,int trial=0)
         {
+            if(toolBusy)return;
             if(dest.StartsWith("auto-meet-",StringComparison.Ordinal))dest=dest.Substring(5);
             if(dest.StartsWith("meet-",StringComparison.Ordinal)){OpenMeetPage(dest);return;}
             if(preparing)return;
@@ -215,6 +231,9 @@ namespace VoiceDesktop
             if(dest=="teach"){dest="book";openRule=true;}
             if(dest=="commands"){dest="book";commandList=true;}
             else commandList=false;
+            if(dest!="models"||trial!=trialMode){choosingStream=false;catalogQuery="";requestedMode=0;}
+            trialMode=trial;
+            if(trial!=0){trialOrder=0;started=true;}
             route=dest;
             query="";
             if(data==null)return;
@@ -223,6 +242,7 @@ namespace VoiceDesktop
             if(route=="models")PickDefaults();
             if(route=="recordings")EnterRecordings();
             Render(true);
+            if(refresh&&route=="models")RefreshMemory(true);
             if(refresh && (route=="mic" || route=="models" || route=="recordings"))Send("refresh");
         }
         private TextBlock navRecording,navDownload,navSession;
@@ -254,7 +274,7 @@ namespace VoiceDesktop
             b.Height=42;
             b.Margin=M(0,2,0,2);
             int number=Array.IndexOf(pages,dest);
-            Help(b,(narrow?title+"   ·   ":"")+(number>=0?"Ctrl+"+(number+1):"Ctrl+,"));
+            Help(b,(narrow?title+"   ·   ":"")+(number>=0?"Ctrl+"+(number+1):dest=="knowledge"?"Ctrl+Shift+F":"Ctrl+,"));
             if(selected)
             {
                 AutomationProperties.SetItemStatus(b,"Current");
@@ -292,7 +312,7 @@ namespace VoiceDesktop
             body.Children.Add(bottom);
             var links=Stack(Nav("Dictate","audio-lines","home",0),Nav("Recordings","headphones","recordings",1),
                 Nav("History","history","history",2),Nav("Writing","pen-line","writing",3),
-                Nav("Dictionary","book-open","book",4));
+                Nav("Dictionary","book-open","book",4),Nav("Search","search","knowledge",5));
             body.Children.Add(Scroll(links));
             rail.Child=body;
         }
@@ -326,6 +346,8 @@ namespace VoiceDesktop
             CloseHelp();
             if(route!="settings"||tab!="General")focusTheme=-1;
             var previous=scroll.VerticalOffset;
+            bool restoreSearch=!change&&route=="models"&&search?.IsKeyboardFocusWithin==true;
+            int caret=restoreSearch?search.SelectionStart:0,length=restoreSearch?search.SelectionLength:0;
             meters.Clear();search=null;filter=null;
             Sidebar();
             bool setup=route=="models" && !started;
@@ -345,9 +367,12 @@ namespace VoiceDesktop
                 default:route="models";view=setup?Guide():Models();break;
             }
             content.Child=view;
+            if(restoreSearch&&search!=null){search.Focus();search.Select(caret,length);}
             scroll.ScrollToVerticalOffset(change?0:previous);
             if(change)ShowIn(view);
             LiveUI();
+            if(sheet=="hardware")ViewHardware();
+            else if(sheet=="details")refreshFacts?.Invoke();
             if(openRule){openRule=false;RuleEditor(null,true);}
             if(openMeetSetup){openMeetSetup=false;GoogleMeetSetup();}
         }
@@ -478,8 +503,16 @@ namespace VoiceDesktop
         private void Receive(Message m)
         {
             if(closing)return;
+            if(m.updateReady!=0)CheckUpdates(false);
+            if(m.toolNotice!=null)typingNotice?.Invoke(m.toolNotice);
+            if(m.toolPermit!=null)toolRequest?.TrySetResult(m.toolPermit);
             if(m.sessionPermit!=null)RecordingPermit(m.sessionPermit);
-            if(m.sessionControl!=null)RecordingControl(m.sessionControl);
+            if(m.sessionControl!=null)
+            {
+                if(m.sessionControl=="lock")CancelTool();
+                if(m.sessionControl=="finish"&&currentTool!=null){FinishTool();return;}
+                RecordingControl(m.sessionControl);
+            }
             if(m.themeChanged!=0 && data!=null && pref.theme==0)
             {
                 themePending=true;
@@ -500,10 +533,14 @@ namespace VoiceDesktop
             if(m.state!=null)
             {
                 var old=data;
+                bool released=old!=null&&WeightsInMemory;
                 data=m.state;
-                if(old!=null && old.settings.continuous!=pref.continuous &&
-                    (sheet=="output"||sheet=="switcher"||sheet=="streaming"||sheet=="checkSwitcher"))
-                    Dismiss();
+                if(released&&!WeightsInMemory&&machine!=null)machine.ModelsPresent=true;
+                if(old!=null && (old.settings.continuous!=pref.continuous||old.settings.writing!=pref.writing))
+                {
+                    requestedMode=0;activateModel="";
+                    if(pref.continuous!=0)choosingStream=false;
+                }
                 if(old==null || old.settings.theme!=pref.theme)
                 {
                     themePending=sheet!=null;
@@ -528,13 +565,14 @@ namespace VoiceDesktop
                 if(!String.IsNullOrEmpty(data.speech.preparing))
                 {
                     if(!preparing)speechLanguage=data.speech.language;
-                    if(data.speech.pair!=0){switchRequest=true;switchLive=false;}
+                    if(data.speech.pair!=0)switchRequest=true;
                     preparing=true;started=false;route="models";
                     speechKey=data.speech.preparing;
                     writerKey=data.speech.extra??ModelChoices.None;
                     speechPicked=writerPicked=true;
                 }
                 if(first && !started && route=="home")route="models";
+                if(!WeightsInMemory&&machine?.ModelsPresent==true)RefreshMemory(false);
                 // Paint the first frame at full contrast, even when launched without focus.
                 if(old==null || !EditingRecording && (route!="writing" || !editorFocused()))Render();
             }

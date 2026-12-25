@@ -137,7 +137,7 @@ namespace VoiceDesktop
             var versions=Segment(new[]{"Original",working&&live.writing==3?"Cleaning…":VersionText(row,3)==""?"Clean up":"Cleaned up",
                 working&&live.writing==1?"Polishing…":S(row[3])==""?"Polish":"Polished",
                 working&&live.writing==2?"Summarizing…":S(row[4])==""?"Summarize":"Summary"},Array.IndexOf(order,current),i=>Choose(order[i]));
-            var message=Input(text,"Dictation text",true,134,true);
+            var message=Input(text,"Dictation text",true,134,working);
             message.MaxHeight=292;
             message.FontSize=15;
             TextBlock.SetLineHeight(message,22);
@@ -148,8 +148,17 @@ namespace VoiceDesktop
                 current==0?Note("Original"):Note(T(N(row[current==3?10:5+current]))));
             var teach=Link("Add correction",()=>{Dismiss();RuleEditor(null,false,original);},"book-open");
             var test=Act("Try in Writing",()=>OpenLab(original,current),"pen-line");
-            var copy=Act("Copy",()=>Send("copy",text),"copy",true);
-            Dialog("result","Dictation  ·  "+ShortTime(row[0]),Stack(versions,Space(12),Field(message),Space(9),meta,Space(21),
+            var copy=Act("Copy",()=>{
+                Send("copy",message.Text);
+                if(pref.suggest!=0&&Plain(message.Text)!=Plain(text))Send("corrected",id,current,message.Text);
+            },"copy",true);
+            var hint=Note("Copy uses your edit. The saved dictation stays unchanged.");
+            hint.Visibility=Visibility.Collapsed;
+            message.TextChanged+=(s,e)=>{
+                hint.Visibility=Plain(message.Text)==Plain(text)?Visibility.Collapsed:Visibility.Visible;
+                copy.IsEnabled=!String.IsNullOrWhiteSpace(message.Text);
+            };
+            Dialog("result","Dictation  ·  "+ShortTime(row[0]),Stack(versions,Space(12),Field(message),Space(9),meta,hint,Space(21),
                 Pair(teach,Inline(test,MarginOf(copy,8)))),622,null,redraw);
         }
         private void RefreshResult(Message m)
