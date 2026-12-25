@@ -115,23 +115,21 @@ Reading details keeps the original selection, search and scroll position.
 Click a row in **This PC** for available memory or storage. The estimates
 depend on the device and current budget. They are not speed measurements.
 
-### Switching and pairing
+### Choosing models
 
-In Standard, select the model in Dictate, press **Ctrl+M** on Dictate or Models,
-or open **Models → Pairs**. The speech tab puts installed models first
-and keeps the current writing choice. The pairs tab uses the selected
-language, device, loaded worker limits and remaining storage.
-Each row shows a task, the actual files, the combined missing download
-and estimated peak memory. **Keep speech model** fixes the speech side.
+Open **Models** or press **Ctrl+M** from any main page. The desktop presents
+the same catalog for speech and writing. Each file has its own row.
+Installed models come first. The search field matches names, files,
+languages and tasks. **Use** activates a local file. **Download** activates
+a new file only after verification. One file of the other type can wait in
+the queue. The speech choice and the saved writing prompts are independent.
 
-`Pairing.cs` restricts the suggested writers to compact tasks in the
-chosen language. The larger general writing option is offered for
-English. The optional multilingual cleaner supports seven languages.
-When there is no compatible cleaner, the app offers speech alone.
-An existing configuration stays active throughout both transfers made
-by the switcher. Cancelling preserves verified files without activating
-a partially downloaded pair. The first-launch guide still makes a completed
-speech model usable if the optional second download fails.
+**After recording** controls the output. Choosing a mode with no installed
+writer narrows the writing list and defers activation until the recorder
+confirms the selected file. Cancelling leaves the previous mode in effect.
+**Continuous** shows only the three streaming files. Opening Models from a
+draft in Writing shows that task's writers with additional test and sort
+information. Trying one changes only the draft until **Save**.
 
 ### Live speech and memory
 
@@ -282,8 +280,8 @@ and a 30-second fallback for a silent host. Review the draft before closing.
 build time. The model picker reuses local files, preserves manual choices
 on refresh and recalculates the estimated peaks as the selection changes.
 `ModelNotes.cs` supplies one short description for each speech and writing
-file. The Clean up list filters by language and use case. It links to the
-offline report, which ships as `verification\cleanup\results.html`. Load, first and
+file. The trial list supports search by language and task. The offline
+report ships as `verification\cleanup\results.html`. Load, first and
 warm timings use one English input for every model. A separate content
 check runs on each of 32 synthetic cases.
 Compare writers starts with installed cleaners. Include Polish adds the
@@ -309,13 +307,26 @@ A general writer can also stay next to speech when the same budget covers
 its weights, 544 MiB of working memory and a reserve (256 MiB on a GPU, or
 2 GiB in RAM). A shared-memory GPU is also limited by free RAM.
 
-Dictation and selected-text requests never unload speech to make room for
-a writer. If the pair does not fit, the transcript is delivered as
-dictated with a short message. Models marks such a writer as not
-recommended before the download, and Pairs leaves it out. The rule is
-`MemoryPlan.Clash`. While free memory is unknown, it only warns about a
-pair that exceeds the whole device. A rewrite started from History or a
-test in Writing can still replace speech, because no dictation is waiting.
+Dictation and selected-text requests keep speech resident. If a writer
+cannot fit, dictation keeps the original text. A rewrite started from
+History or a test in Writing can still replace speech.
+
+The recorder asks an idle speech worker for an updated limit before a
+dictation that could need writing and while the desktop is visible.
+Idle GPU workers also report device capacity and free bytes every two
+seconds, even in the tray. Two consecutive readings at or below the
+smaller of 1 GiB and one twelfth of the device capacity release both
+workers. Unknown capacity breaks the sequence. Speech and writing use
+the same fixed-size reply on separate pipes. The writing probe is a
+zero-length frame. CPU-only workers do not create a GPU context.
+The worker samples free RAM or the active Vulkan adapter, accounting
+for the smaller of the measured drop at load and the speech file size.
+It retains the space reserved for scratch buffers. An outstanding reply
+is consumed before a transcript can be read from the same pipe. A loaded
+writer already owns its memory. The desktop rechecks its own hardware
+snapshot on return and while it shows a temporary shortage without a
+worker. `MemoryPlan.Possible` uses the total capacity only to distinguish a
+temporary shortage from an oversized selection.
 
 The writer loads while the user speaks. The speech worker answers twice:
 first with its memory plan, before it loads the weights, then when it is
@@ -358,7 +369,13 @@ library opens or the folder changes.
 
 ## Installation behavior
 
-Setup is a per-user NSIS package. The interactive window is WPF and runs
+Setup uses a per-user registration with a choice of program folder.
+New interactive installations default to Program Files. Moving from the
+old per-user path requires elevation only for the fixed program payload.
+The original account updates the shortcuts, startup command, Meet host
+registration and uninstaller entry before retiring the manifest files
+in the old default location. Custom installations stay in place.
+The interactive window is WPF and runs
 in the installer's temporary directory. Its Install or Update button
 executes the same installer in silent mode with the chosen folder and
 shortcut preference. Options include a folder chooser, a desktop shortcut
@@ -376,9 +393,8 @@ Without an installed speech file, the first screen of the app shows a
 suggested setup: one named speech model and one named writing model, each
 with its size and a **Change** button. The defaults are Cohere Transcribe 2
 Nano and Bonsai 2 4B, then the next entry in `Hardware.cs` that suits the
-spoken language and the memory of this PC. The speech list holds 18 models
-across 20 files. The three Cohere Transcribe 2 precisions share one
-row. Search, sorting and language filters run locally. The speech worker
+spoken language and the memory of this PC. The speech list has 20 file choices including
+separate rows for the three Cohere Transcribe 2 precisions. Search, sorting and language filters run locally. The speech worker
 and picker get their supported languages from the same pinned catalog.
 A named language is a recognition hint on supported models. English-only
 models use English and the multilingual Parakeet encoders always identify
@@ -417,9 +433,13 @@ filenames stay the same. Compatibility launchers named
 
 `places.hpp` separates the program folder from the data folder. Every copy
 of the app uses `%LOCALAPPDATA%\Zarez` for its INI file, dictionary, prompts,
-statistics, history, recordings and model weights, whichever folder it was
-installed or extracted to. The recorder sets it as the current directory
-before anything is read, and the workers inherit it. `Capture.exe` and the
+statistics, history and recordings, whichever folder it was installed or
+extracted to. It is also the default model folder. ModelStorage.cs copies
+only selected catalog files, verifies the SHA-256 hashes, then atomically
+replaces ModelFolder.txt. Only then may it remove verified originals.
+The recorder stays in its data folder. Speech and writing workers use
+the chosen model folder, with writing files in its Writing subdirectory.
+`Capture.exe` and the
 desktop get the program folder from their own path.
 
 `earlier.hpp` runs once, when the data folder has no INI file. It looks for
@@ -444,6 +464,30 @@ the app's shortcuts and matching registration. It removes empty directories
 without recursion. The user can still retrieve their personal data and
 model files after uninstalling.
 
+## Local tools and updates
+
+The desktop reserves exclusive model use with `beginTool`. The host releases
+idle workers before granting the request and refreshes its model paths
+on completion. A cancelled comparison or translation closes the helper's
+job. Locking the session cancels microphone tools.
+
+* Compare captures one microphone sample, keeps it in memory, runs
+  compatible speech models sequentially, and separates load and decode
+  time. Word edits are measured against an optional reference.
+* Translate uses a single ordered queue. Its microphone thread continues
+  draining audio while a background task recognizes and translates a
+  phrase. Stop flushes the remaining phrase. The optional typing target
+  is checked against the focused field before delivery.
+* Search builds a temporary list of source passages. The optional local
+  writer selects passage numbers. Only original text can be displayed.
+* Repeated spelling changes are held in memory for review. Reading back
+  a bounded suffix in another editor requires an additional opt-in.
+* The updater checks the latest stable GitHub release. It requires a
+  newer four-part version, the expected repository, file name, HTTPS
+  host, size and SHA-256 digest. Setup is opened only on request. A
+  portable installation offers the verified ZIP. The tray can run the
+  same check without opening the desktop.
+
 ## Tests
 
 ```bash
@@ -463,6 +507,11 @@ For a second pass, turn off Windows animation effects and run
 `Screens.exe --reduced-motion`. This option verifies the setting before
 testing the same screens.
 
+Use `Screens.exe --features` to test update verification, model relocation,
+the voice comparison and translation dialogs, correction review and
+links from search results. It uses temporary test data and simulated
+audio results.
+
 Use `Screens.exe --info` for the model details, comparisons and
 low-memory layouts. Run `Screens.exe --sessions` for recording controls,
 permissions, draft recovery, speaker names and export.
@@ -470,7 +519,7 @@ Run `Screens.exe --library` for the recordings library and automatic
 export, and `Screens.exe --selection` for the answer window. Run suites one
 after another, because parallel windows take the keyboard focus.
 Run `Screens.exe --streaming` for live selection and retention, and
-`Screens.exe --pairs` for first launch, language, hardware and switching.
+`Screens.exe --models` for the shared catalog, memory recovery and switching.
 Run `Screens.exe --themes` to exercise the five palettes, follow mode,
 keyboard selection, asynchronous refreshes, preview, and the guards
 during recording. The tests write full and compact window captures,

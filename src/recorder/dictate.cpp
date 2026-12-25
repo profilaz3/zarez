@@ -18,6 +18,7 @@
 #include "voice_edits.hpp"
 #include "corrections.hpp"
 #include "selected_text.hpp"
+#include "editor_readback.hpp"
 #include "dashboard.hpp"
 #include "alt.hpp"
 #include "dictation.hpp"
@@ -69,6 +70,11 @@ writing::Session writingSession;
 writing::Drafts drafts;
 bool suppressOutput=false,sampling=false;
 uint64_t writingBudget=0,cleanupRamLimit=0;
+bool waitingForBudget=false;
+uint64_t lastBudgetCheck=0;
+uint64_t lastWriterCheck=0;
+memory::Pressure speechPressure,writerPressure;
+constexpr uint64_t budgetIntervalMs=4000;
 constexpr UINT Written=WM_APP+22, WriterTimer=11;
 std::wstring exePath, workerPath;
 std::wstring dataFolder, bringFrom; // bringFrom: another copy whose data replaces this one after closing
@@ -96,15 +102,18 @@ void modelState() {
 }
 void unloadSpeech() {
     engine.release();
-    resident=planned=false;
+    speechPressure={};
+    resident=planned=waitingForBudget=false;
     modelState();
 }
-void unload() { unloadSpeech(); writer.release(); }
+void unload() { unloadSpeech(); writer.release(); writerPressure={}; }
 std::wstring wide(const std::string& text);
 void describeWorker(const std::string& response) {
     const auto line=response.find('\n');
     if (line==std::string::npos) throw std::runtime_error("Invalid speech worker response.");
     writingBudget=std::stoull(response.substr(0,line));
+    waitingForBudget=false;
+    lastBudgetCheck=GetTickCount64();
     deviceName=wide(response.substr(line+1));
 }
 bool clean=true;
@@ -135,6 +144,10 @@ constexpr UINT SelectionHold=14;
 Gesture gesture=Gesture::TapOrHold;
 bool menuOpen=false;
 bool learning=false, smartSpacing=true;
+spellingHints::Suggestions suggestions;
+spellingHints::Readback readback;
+uint64_t deliveredAt=0;
+unsigned lastCorrectionId=0;
 bool previousJoined=false, joined=false;
 std::wstring editNotice, sessionUndo, previousUndo;
 uint64_t noticeUntil=0;
@@ -149,8 +162,11 @@ bool micLost=false, inApp=false, previousApp=false;
 bool hasDesktop=false;
 // The recording page uses its own device and decoder process. Reserve
 // input here, where the global Alt hook, tray and remote buttons agree.
-enum class RecordingTask { None, Opening, Capturing, Paused, Processing, Notes };
+enum class RecordingTask { None, Opening, Capturing, Paused, Processing, Notes, Tools };
 RecordingTask recordingTask=RecordingTask::None;
+enum class ToolKind { Other, VoiceTest, Translate };
+ToolKind activeTool=ToolKind::Other;
+bool microphoneTool() { return recordingTask==RecordingTask::Tools && activeTool!=ToolKind::Other; }
 // Until the desktop saves or discards a draft, route Quit there first.
 // Only the dirty bit crosses the bridge. The recording text stays local.
 bool pendingRecordingDraft=false;
@@ -165,6 +181,8 @@ const wchar_t* recordingStatus() {
         case RecordingTask::Capturing:return L"Recording";
         case RecordingTask::Paused:return L"Recording paused";
         case RecordingTask::Processing:return L"Transcribing recording";
+        case RecordingTask::Tools:return activeTool==ToolKind::Translate?L"Live translation":
+            activeTool==ToolKind::VoiceTest?L"Testing your voice":L"Working in Zarez";
         case RecordingTask::Notes:return L"Drafting meeting notes";
         default:return L"Opening recording";
     }
@@ -206,7 +224,7 @@ const wchar_t* hint() {
 }
 void updateTray() {
     if (!icon.hWnd) return;
-    icon.hIcon=((mode && !recorder.waiting()) || recordingTask==RecordingTask::Capturing) && recordingIcon ? recordingIcon : idleIcon;
+    icon.hIcon=((mode && !recorder.waiting()) || recordingTask==RecordingTask::Capturing || microphoneTool()) && recordingIcon ? recordingIcon : idleIcon;
     const wchar_t* state=quitting ? L"Closing" : !hook ? L"Loading..." :
         inSession()?recordingStatus():
         paused ? L"Paused" : mode ? (recorder.waiting()?L"Reconnecting":L"Recording") :
@@ -298,6 +316,8 @@ void loadSettings() {
     smartSpacing=read(L"SmartSpacing",1)!=0;
     commands=read(L"VoiceCommands",1)!=0;
     lexicon::library.enabled=read(L"Dictionary",1)!=0;
+    suggestions.enabled=read(L"SuggestCorrections",1)!=0;
+    suggestions.editors=read(L"CheckLastInsert",0)!=0;
     wchar_t idleValue[32]{};
     GetPrivateProfileStringW(L"Dictation",L"IdleMinutes",L"5",idleValue,32,settings);
     idleMinutes=memory::fromSettings(idleValue);
@@ -324,6 +344,7 @@ void saveSettings() {
         !write(L"Sounds",sounds) || !write(L"ClipboardOnly",clipboardOnly) ||
         !write(L"Previews",preview) || !write(L"HistorySize",recent.limit) || !write(L"KeepHistory",history::keep) ||
         !write(L"VoiceCommands",commands) || !write(L"IdleMinutes",idleMinutes) ||
+        !write(L"SuggestCorrections",suggestions.enabled) || !write(L"CheckLastInsert",suggestions.editors) ||
         !write(L"SmartSpacing",smartSpacing) || !write(L"Dictionary",lexicon::library.enabled))
         display(L"Folder is read-only. Changes apply until quit.",3600,State::Warning);
 }
@@ -416,11 +437,11 @@ bool copyText(const std::wstring& lastText) {
 }
 
 enum class Insertion { Done, FocusChanged, Blocked };
-Insertion insertText(const std::wstring& lastText) {
+Insertion insertText(const std::wstring& lastText,HWND window=target,HWND field=focus) {
     // Never send Enter or Tab as commands. The transcript contains printable text only.
     std::array<INPUT,128> keys{};
     for (size_t pos=0; pos<lastText.size();) {
-        if (!target || GetForegroundWindow()!=target || focusedControl(target)!=focus || modified()) {
+        if (!window || GetForegroundWindow()!=window || focusedControl(window)!=field || modified()) {
             return Insertion::FocusChanged;
         }
         UINT count = 0;
@@ -522,6 +543,11 @@ void editSpeech(const voice::edit::Request& request) {
         notice(L"Edit skipped to keep the clipboard intact");
         return;
     }
+    if (request.kind==Kind::Replace && lexicon::library.enabled) {
+        lastCorrectionId=prior?recent.entries.front().id:recent.nextId;
+        if (suggestions.add(spellingHints::spelling(request.from,request.to),lastCorrectionId,lexicon::library.book()))
+            studio::notify(L"Review a suggested spelling in Dictionary.");
+    } else if (request.kind==Kind::Undo) suggestions.undo(lastCorrectionId);
     sessionUndo=request.kind==Kind::Undo || next.empty()?L"":original;
     sessionText=std::move(next);
     joined=leading && !sessionText.empty();
@@ -554,6 +580,7 @@ void remember(DWORD clipboard=0) {
     previousApp=inApp && !sessionText.empty();
     previousTarget=(historyOnly || clipboardOnly || inApp || sessionText.empty())?nullptr:target;
     previousFocus=focus;
+    deliveredAt=previousTarget?nowMs():0;
     previousJoined=joined;
     previousClipboard=clipboard;
     previousUndo=std::move(sessionUndo);
@@ -599,14 +626,71 @@ bool canDictate() {
 }
 void processNext();
 void prepareWriter();
+// During inference only the worker thread owns the pipe. Once joined, a
+// pending limit is available even when Stop beat the next microphone tick.
+bool collectBudget(bool idle=false) {
+    if (!waitingForBudget || busy || !resident) return false;
+    const auto fresh=engine.takeBudget();
+    if (!fresh) return false;
+    waitingForBudget=false;
+    if (idle && !mode && !speechCpu && speechPressure.observe(fresh->gpuTotal,fresh->gpuFree,nowMs())) {
+        unload();
+        return true;
+    }
+    if (writer.loaded()) return false; // resident weights are already paid for
+    const auto old=writingBudget,oldRam=cleanupRamLimit;
+    writingBudget=fresh->writerBytes;
+    cleanupRamLimit=speechCpu?0:writing::systemCleanupBudget();
+    // Repaint only when a placement actually changes. Small fluctuations in
+    // free memory must not reset focus or scroll position in the desktop.
+    for (const auto& profile:writing::models) {
+        const auto previous=writing::placement(profile,cpu || (speechCpu && writing::cleanupOnly(profile.format)),old,oldRam);
+        const auto current=placementFor(profile);
+        if (previous.keepSpeech!=current.keepSpeech || previous.cpu!=current.cpu) return true;
+    }
+    return false;
+}
+void checkBudget(bool idle=false) {
+    if (!resident || busy || waitingForBudget || (writer.loaded() && !idle)) return;
+    lastBudgetCheck=nowMs();
+    waitingForBudget=engine.checkBudget();
+}
+// Never start a GPU context to check memory. The idle workers know which
+// adapters hold their weights, including a writer used without dictation.
+bool idleMemory(uint64_t now) {
+    if (mode || busy || loading || writer.running() || quitting) return false;
+    bool changed=collectBudget(true);
+    if (writer.preparing()) { writer.release(); changed=true; }
+    if (writer.device==L"GPU") {
+        const bool probe=now-lastWriterCheck>=memory::Pressure::interval;
+        auto reading=writer.idleMemory(probe);
+        if (probe) lastWriterCheck=now;
+        if (reading && writerPressure.observe(reading->gpuTotal,reading->gpuFree,now)) {
+            unload();
+            return true;
+        }
+    } else writerPressure={};
+    if (resident && !speechCpu && now-lastBudgetCheck>=memory::Pressure::interval) checkBudget(true);
+    else if (resident && speechCpu && !locked && !continuous && now-lastBudgetCheck>=budgetIntervalMs &&
+             desktop::ready() && IsWindowVisible(desktop::window) && !IsIconic(desktop::window))
+        checkBudget();
+    return changed;
+}
 void begin(Capture key,bool learn=false,bool button=false,bool sample=false,bool select=false) {
     if (locked || controls.choosing || aside::pasting() || !canDictate()) return;
+    speechPressure=writerPressure={};
     fromButton=button;
     releaseDeadline=0;
     studio::stopMeter();
     target=GetForegroundWindow();
     inApp=sample || (desktop::window && desktop::window==target);
     focus=focusedControl(target);
+    if (!learn && !sample && !select && !inApp && suggestions.enabled && suggestions.editors &&
+        lexicon::library.enabled && previousTarget && target==previousTarget && focus==previousFocus &&
+        !recent.entries.empty() && deliveredAt && nowMs()-deliveredAt<120000) {
+        readback.start(target,focus,recent.entries.front().id,recent.entries.front().text);
+        deliveredAt=0;
+    }
     if (!learn && !sample && !select && continuous && !speech::streams(speechModel)) {
         display(L"Select a streaming speech model.",5000,State::Warning);
         return;
@@ -628,13 +712,19 @@ void begin(Capture key,bool learn=false,bool button=false,bool sample=false,bool
     suppressOutput=false;
     drafts={};
     writingSession={};
-    if (continuous && writer.loaded()) writer.release();
-    if (writer.loaded()) {
-        auto profile=writing::findModel(writer.loadedKey);
-        if (!profile || !placementFor(*profile).keepSpeech) writer.release();
-    }
     const auto automatic=automaticWriting();
-    if (!learn && !sample && !select && writing::enabled(automatic)) {
+    const bool rewrite=!learn && !sample && !select && writing::enabled(automatic);
+    if (writer.loaded()) {
+        // A previous test or another output mode can leave a different
+        // writer cached. Release it before asking what the new one can use.
+        const auto* current=writing::findModel(writer.loadedKey);
+        const auto* wanted=select?writer.general():rewrite?writer.prompt(automatic).profile():nullptr;
+        if (continuous || !current || (wanted && writer.loadedKey!=wanted->key) || !placementFor(*current).keepSpeech)
+            writer.release();
+    }
+    collectBudget();
+    if (select || rewrite) checkBudget();
+    if (rewrite) {
         if (resident && !speechCpu && !writer.loaded()) cleanupRamLimit=writing::systemCleanupBudget();
         writer.refresh();
         if (writer.ready(automatic)) writingSession.requested=automatic;
@@ -756,7 +846,7 @@ void processNext() {
                     return;
                 }
                 crowded=L"Not enough memory for "+writing::wideName(profile->name)+L". Original kept.";
-                studio::notify(crowded+L" Choose a smaller model in Models.");
+                studio::notify(crowded+L" Zarez will check again next time.");
             }
             deliverDraft();
         }
@@ -880,6 +970,8 @@ void prepareWriter() {
     const auto* profile=aside::job.active?(aside::asking() && aside::job.read?writer.general():nullptr):
         writing::enabled(writingSession.requested)?writer.prompt(writingSession.requested).profile():nullptr;
     if (!profile || (!resident && !planned)) return;
+    collectBudget();
+    if (waitingForBudget) return;
     const auto target=placementFor(*profile);
     // The RAM left for a separate cleaner is only known once speech is loaded.
     if (!resident && !target.keepSpeech) return;
@@ -1107,7 +1199,8 @@ void menu() {
     };
     const bool idle=!mode && !busy && !inSession();
     if (inSession()) {
-        add(m,Open,L"Open recording");
+        add(m,Open,recordingTask==RecordingTask::Tools?L"Open " APP_TITLE:L"Open recording");
+        if (microphoneTool()) add(m,Stop,activeTool==ToolKind::Translate?L"Stop translation":L"Stop and compare");
         if (recordingTask==RecordingTask::Capturing) add(m,Pause,L"Pause recording");
         if (recordingTask==RecordingTask::Paused) add(m,ResumeRecording,L"Resume recording",!locked);
         if (recordingTask==RecordingTask::Capturing || recordingTask==RecordingTask::Paused)
@@ -1352,6 +1445,7 @@ void menu() {
         return;
     }
     if (cmd==Clear) {
+        suggestions.clear();readback.cancel();
         recent.entries.clear(); previousTarget=nullptr;
         previousUndo.clear(); sessionUndo.clear(); previousClipboard=0;
         dictionaryEditor.clearReview();
@@ -1430,7 +1524,7 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_WTSSESSION_CHANGE:
         if (wp==WTS_SESSION_LOCK || wp==WTS_CONSOLE_DISCONNECT || wp==WTS_REMOTE_DISCONNECT) {
-            locked=true;
+            locked=true;deliveredAt=0;readback.cancel();
             if (inSession()) studio::event(L"sessionControl",L"lock");
             if (mode || (busy && !writer.itemId)) suppressOutput=true;
             remote::leave(L"focus");
@@ -1470,6 +1564,10 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case desktop::closed:
+        if (recordingTask==RecordingTask::Tools) {
+            ModelClient::weightsFolder=places::modelFolder(dataFolder);
+            findSpeechModel();writer.refresh();
+        }
         pendingRecordingDraft=false;
         if (inSession()) {
             recordingTask=RecordingTask::None;
@@ -1590,14 +1688,21 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp==IdleTimer) {
             history::save(recent);
+            if (readback.take(suggestions,lexicon::library.book())) {
+                studio::notify(L"Review a suggested spelling in Dictionary.");
+                studio::sync();
+            }
             // A dictation can still be finishing when a meeting starts decoding.
             if (sessionBusy() && !mode && !busy && (resident || writer.loaded())) unload();
             if (!mode && !busy && !menuOpen) {
                 const auto now=nowMs();
+                if (hasDesktop && !quitting && !locked && !inSession() && !installer.current && desktop::trayUpdate(now,settings))
+                    studio::trayAlert(L"Zarez update ready",L"Open Settings > Advanced to install the verified update.");
                 bool changed=false;
                 if (resident && memory::expired(idleMinutes,lastUse,now)) { unloadSpeech(); changed=true; }
                 if (writer.loaded() && memory::expired(idleMinutes,writer.lastUse,now)) { writer.release(); changed=true; }
-                if (changed) studio::sync();
+                changed=idleMemory(now) || changed;
+                if (changed) { studio::sync();studio::stream(); }
             }
         } else if (wp==Hold) {
             KillTimer(w,Hold);
@@ -1669,6 +1774,7 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             cleanupRamLimit=0;
             studio::notify(L"GPU unavailable. Using the CPU for speech this session.");
         }
+        collectBudget();
         const bool wasLive=liveCapture;
         liveCapture=false;
         typedSoFar.clear();
@@ -1743,6 +1849,11 @@ LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CLOSE:
+        if (recordingTask==RecordingTask::Tools && desktop::ready()) {
+            desktop::open(panel,L"models");
+            studio::notify(L"Finish the current task before quitting.");
+            return 0;
+        }
         if (inSession() && desktop::ready()) {
             bringFrom.clear();
             desktop::open(panel,L"recordings");
@@ -1869,6 +1980,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         if (!meet.empty() && _wcsicmp(meet.c_str(),bridge.c_str()) && GetFileAttributesW(bridge.c_str())!=INVALID_FILE_ATTRIBUTES)
             RegSetKeyValueW(HKEY_CURRENT_USER,earlier::meetHost,nullptr,REG_SZ,bridge.c_str(),DWORD((bridge.size()+1)*sizeof(wchar_t)));
     }
+    ModelClient::weightsFolder=places::modelFolder(dataFolder);
     lexicon::library.load(dataFolder+L"PersonalDictionary.tsv");
     dashboard::stats.load();
     modelState();

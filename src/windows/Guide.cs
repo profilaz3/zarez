@@ -15,14 +15,13 @@ namespace VoiceDesktop
         private bool preparing,setupOriginal;
         private string setupError="";
         private bool EnglishNotes=>SpeechLanguage=="en"||SpeechLanguage=="auto";
-        private bool MultipleLanguages=>Pairing.Multilingual(SpeechLanguage);
+        private bool MultipleLanguages=>new[]{"auto","de","es","fr","zh","ru","ja"}.Contains(SpeechLanguage);
         private bool CanGuideWriter(Model model)=>model==null||
             (model.Offered&&!model.IsSpeech&&
             (model.key=="spokenly"?MultipleLanguages||EnglishNotes:EnglishNotes));
 
         private void OpenGuide()
         {
-            if(pref.continuous!=0){OpenSwitcher(false,true);return;}
             if(first&&transfer.Length==0&&pending.Length==0&&!busy){started=false;setupError="";}
             Go("models");
         }
@@ -92,7 +91,7 @@ namespace VoiceDesktop
             bool space=plan.SpaceFor(voice,writer);
             long bytes=MemoryPlan.Download(voice)+MemoryPlan.Download(writer);
             string problem=!space?"Free "+SizeOf(bytes+data.speech.reserve-(data.speech.free??0))+" or choose a smaller model.":
-                setupError.Length>0?setupError:plan.Clash(writer,voice)?ModelName(writer)+" doesn't fit in memory with speech.":
+                setupError.Length>0?setupError:!setupOriginal&&plan.Clash(writer,voice)?Crowded(plan,writer,voice):
                 plan.Fits(voice)?"":ModelName(voice)+" may not fit in memory.";
             var download=Act(bytes==0?"Start dictating":"Download   ·   "+FileSize(bytes),()=>BeginSetup(voice,writer),
                 bytes==0?"arrow-right":"arrow-down-to-line",true);
@@ -138,10 +137,8 @@ namespace VoiceDesktop
 
         private IEnumerable<Model> TaskModels()
         {
-            IEnumerable<string> keys=EnglishNotes?new[]{Catalog.DefaultWriter,"fast","sotto"}:
-                MultipleLanguages?new[]{"spokenly"}:Array.Empty<string>();
-            if(writerKey!=null&&writerKey!=ModelChoices.None)keys=keys.Concat(new[]{writerKey});
-            return keys.Distinct().Select(data.Find).Where(m=>m?.Offered==true);
+            return data.lab.models.Where(CanGuideWriter).OrderByDescending(m=>m.key==writerKey)
+                .ThenByDescending(m=>m.Local).ThenByDescending(m=>m.key==Catalog.DefaultWriter).ThenBy(m=>m.bytes);
         }
         private static string TaskTitle(Model m)
         {
@@ -158,20 +155,19 @@ namespace VoiceDesktop
         private void TaskDialog()
         {
             var rows=Stack();
-            foreach(var model in TaskModels().Concat(new Model[]{null}))
+            foreach(var model in new Model[]{null}.Concat(TaskModels()))
             {
                 string key=model?.key??ModelChoices.None;
                 bool active=writerKey==key;
                 string name=model==null?"No writing model":ModelName(model);
                 string desc=model==null?"Keep the transcript as it is":TaskTitle(model)+"   ·   "+ModelNotes.For(model);
                 bool clash=Plan!=null&&Plan.Clash(model,data.Find(speechKey));
-                if(clash)desc="Not recommended. Won't fit in memory with speech.";
+                if(clash)desc=Crowded(Plan,model,data.Find(speechKey));
                 var size=Label(model==null?"":model.Local?"Installed":FileSize(model.bytes),13.5,Ink,570);
                 size.HorizontalAlignment=HorizontalAlignment.Right;
                 var row=Row((ChoiceMark(active),24),(MarginOf(Stack(Label(name,15,Ink,620,true),Space(4),
                     Label(desc,12.5,clash?Warn:Muted,430,true)),12,0,16),-1),(size,88));
                 var button=Touch(row,()=>{
-                    animateEstimate=writerKey!=key;
                     if(model==null)
                     {
                         writerKey=key;writerPicked=true;
@@ -183,9 +179,7 @@ namespace VoiceDesktop
                 AutomationProperties.SetItemStatus(button,(active?"Selected   ":"")+desc+"   "+size.Text);
                 rows.Children.Add(MarginOf(model==null?Pair(Describe(button,desc),new Border{Width=37}):InfoRow(button,model),0,1,0,1));
             }
-            Dialog("tasks","Writing model",Stack(rows,Space(10),Rule(),Space(10),
-                Pair(Link("All writers",()=>ChooseModel(false,false,false),"pen-line"),
-                    Link("All cleanup models",()=>ChooseModel(false,false,true),"text-check"))),690);
+            Dialog("tasks","Writing model",rows,690);
         }
         private void BeginSetup(Model voice,Model writer)
         {

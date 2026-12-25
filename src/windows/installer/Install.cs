@@ -21,6 +21,27 @@ namespace VoiceDesktop
         private readonly TextBlock caption=Label("",15,OnFill,600);
         private bool shortcut,open=true,busy,done;
         private int exitCode=1;
+        private static readonly string ProgramFolder=Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Pack.Name);
+        private static readonly string UserFolder=Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",Pack.Name);
+        private static bool SameFolder(string first,string second)=>
+            String.Equals(first?.TrimEnd('\\'),second?.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
+        // Once the user has chosen the per-user option in a version that
+        // supports Program Files, respect it on subsequent updates.
+        private static bool ChoseUserFolder()
+        {
+            try
+            {
+                using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CohereDictation"))
+                    return SameFolder(key?.GetValue("InstallLocation") as string,UserFolder)&&
+                        Version.TryParse(key.GetValue("DisplayVersion") as string,out var version)&&
+                        version>=new Version("2026.12.25.25");
+            }
+            catch(Exception e) when(e is UnauthorizedAccessException||e is IOException||
+                e is System.Security.SecurityException){return false;}
+        }
         private readonly string suggested; // where the installed copy is, if there is one
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]
         private static extern IntPtr FindWindow(string className,string title);
@@ -75,7 +96,9 @@ namespace VoiceDesktop
             installer=source;
             suggested=folder;
             shortcut=desktop;
-            destination=Input(folder,"Install folder");
+            // A normal upgrade may move the previous per-user installation.
+            // Preserve custom paths and leave silent updates in place.
+            destination=Input(SameFolder(folder,UserFolder)&&!ChoseUserFolder()?ProgramFolder:folder,"Install folder");
             destination.MaxLength=220;
             Title=Pack.Name+" Setup";
             Width=Math.Min(562,SystemParameters.WorkArea.Width-20);
@@ -114,21 +137,25 @@ namespace VoiceDesktop
             primary.MinHeight=48;
             var browse=Tool("hard-drive","Browse for a folder",Browse,Surface.Main,40);
             var options=Stack(MarginOf(Label("Install folder",13,Muted,600),1,0,0,8),
-                Pair(Field(destination),MarginOf(browse,7)),Space(10),
+                Pair(Field(destination),MarginOf(browse,7)),Space(4),
+                Inline(Link("Program Files",()=>destination.Text=ProgramFolder),Space(10),
+                    Link("My user folder",()=>destination.Text=UserFolder)),Space(8),
                 Setting("Desktop shortcut",Toggle(shortcut,"Desktop shortcut",v=>shortcut=v)),
                 Setting("Open when ready",Toggle(open,"Open when ready",v=>open=v)),Space(17));
+            // Reserve both lines so changing folders does not move the
+            // install action or either toggle under the pointer.
             var note=Note("");
+            note.MinHeight=36;
             void ActionLabel()
             {
                 string target=Validate(destination.Text.Trim());
                 bool previous=target!=null && Existing(target);
-                caption.Text=(previous?"Update ":"Install ")+Pack.Name;
+                bool moving=SameFolder(target,ProgramFolder)&&SameFolder(suggested,UserFolder)&&Existing(suggested);
+                caption.Text=(moving?"Move and update ":previous?"Update ":"Install ")+Pack.Name;
                 System.Windows.Automation.AutomationProperties.SetName(primary,caption.Text);
-                bool moving=target!=null&&!previous&&Existing(suggested)&&
-                    !String.Equals(target,suggested,StringComparison.OrdinalIgnoreCase);
-                note.Text=previous?"Your settings, history, recordings and models stay.":
-                    moving?"Your settings and data come along. The program files in "+suggested+" stay. You can delete that folder later.":
-                    "Settings and data from an earlier copy come along.";
+                note.Text=(moving?"Setup will move the app to Program Files. ":"")+
+                    (SameFolder(target,ProgramFolder)?"Windows will ask for administrator permission. ":"")+
+                    "Your settings, models and recordings stay in place.";
             }
             ActionLabel();
             destination.TextChanged+=(s,e)=>{ActionLabel();issue.Text="";issue.Visibility=Visibility.Collapsed;};
@@ -188,7 +215,10 @@ namespace VoiceDesktop
             {Fail("Choose a folder you can write to.");return;}
             var previous=body.Child;
             busy=true;
-            body.Child=Stack(Illustration(true),Space(15),Center(Label(update?"Updating…":"Installing…",23,Ink,620)),Space(45));
+            var progress=Stack(Illustration(true),Space(15),
+                Center(Label(update?"Updating…":"Installing…",23,Ink,620)));
+            progress.VerticalAlignment=VerticalAlignment.Center;
+            body.Child=new Border{MinHeight=body.ActualHeight,Child=progress};
             try
             {
                 int code=await Task.Run(()=>{
@@ -205,7 +235,8 @@ namespace VoiceDesktop
                     body.Child=previous;
                     Fail(code==10?"Quit the app from the tray, then try again.":
                         code==11?"Some app files are in use. Close Chrome, then try again. Nothing was changed.":
-                        code==12?"Setup needs 200 MB of free space on this drive. Nothing was changed.":"Check free space and folder permissions, then retry.");
+                        code==12?"Setup needs 200 MB of free space on this drive. Nothing was changed.":
+                        code==13?"Program Files needs administrator permission. Try again or choose My user folder.":"Check free space and folder permissions, then retry.");
                     return;
                 }
                 exitCode=0;

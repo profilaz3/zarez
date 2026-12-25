@@ -314,6 +314,9 @@ namespace VoiceDesktop
                 TextWrapping=multi?TextWrapping.Wrap:TextWrapping.NoWrap,
                 VerticalScrollBarVisibility=multi?ScrollBarVisibility.Auto:ScrollBarVisibility.Hidden,
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden};
+            // The default disabled brush is white even in a dark dialog.
+            text.Resources[SystemColors.ControlBrushKey]=B(Paper);
+            text.Resources[SystemColors.GrayTextBrushKey]=B(Muted);
             AutomationProperties.SetName(text,hint);
             return text;
         }

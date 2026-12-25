@@ -230,9 +230,10 @@ namespace VoiceDesktop
             return ListPanel(list,14,Pad(15,15));
         }
         private string jumpTo="";
-        private void JumpToQuote(int part,string quote)
+        private int jumpTime=-1;
+        private void JumpToQuote(int part,string quote,int at=-1)
         {
-            recordTab=0;editRecording=false;sectionIndex=part;jumpTo=quote;
+            recordTab=0;editRecording=false;sectionIndex=part;jumpTo=quote;jumpTime=at;
             Render(true);
         }
         private void JumpToTime(int at)
@@ -241,7 +242,7 @@ namespace VoiceDesktop
             if(part<0)return;
             var turns=Turn.Read(recordingParts[part].Text,recordingParts[part].Times,recordingParts[part].Names);
             var turn=turns.LastOrDefault(t=>t.At>=0&&t.At<=at)??turns.FirstOrDefault();
-            if(turn!=null)JumpToQuote(part,turn.Text);
+            if(turn!=null)JumpToQuote(part,turn.Text,turn.At);
             if(player!=null)PlayFrom(at);
         }
 
@@ -277,11 +278,12 @@ namespace VoiceDesktop
                 words.LineHeight=23;
                 var body=Stack(turn.Who.Length>0&&!same?MarginOf(Label(turn.Who,13,SpeakerColor(part.Names,turn.Who),640),0,0,0,2):null,words);
                 var row=Box(Row((MarginOf(time,0,turn.Who.Length>0&&!same?0:3),68),(body,-1)),Clear,8,Pad(9,same?3:7));
-                if(jumpTo.Length>0&&target==null&&(turn.Text==jumpTo||turn.Text.Contains(jumpTo)))target=row;
+                if(jumpTo.Length>0&&(target==null||(jumpTime>=0&&turn.At==jumpTime))&&turn.Text.Contains(jumpTo))
+                    target=row;
                 if(turn.At>=0)spokenRows.Add((turn.At,row));
                 list.Children.Add(row);
             }
-            jumpTo="";
+            jumpTo="";jumpTime=-1;
             if(target!=null)
             {
                 target.Background=B(Tint);

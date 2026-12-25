@@ -58,7 +58,7 @@ namespace VoiceDesktop
                         var packet=reader.ReadBytes(n);
                         if(packet.Length!=n)throw new EndOfStreamException();
                         var text=utf8.GetString(packet);
-                        if(text.StartsWith("Live\t") || text.StartsWith("Processing\n") || text.StartsWith("Step\t") || text.StartsWith("Draft\t") ||
+                        if(text.StartsWith("Voice\t") || text.StartsWith("Live\t") || text.StartsWith("Processing\n") || text.StartsWith("Step\t") || text.StartsWith("Draft\t") ||
                             text.StartsWith("Part\t") || text.StartsWith("Retry\n") || text.StartsWith("Load\t") || text.StartsWith("Notice\n"))progress(text);
                         else return text;
                     }

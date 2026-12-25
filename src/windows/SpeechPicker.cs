@@ -21,14 +21,9 @@ namespace VoiceDesktop
             SpeechModels.Matches(voice,CurrentLanguage)?CurrentLanguage:SpeechModels.Codes(voice).Length==1?"en":"auto";
         private Model VoiceSuggestion()=>Plan.Speech(data.speech.models,null,SpeechLanguage);
 
-        // A group of file precisions occupies just one row in the catalog.
         private IEnumerable<Model> VoiceList(Model suggested)
         {
-            var voices=data.speech.models.Where(m=>SpeechModels.Matches(m,ShownLanguage)).ToArray();
-            var variants=voices.Where(SpeechModels.CohereFull).ToArray();
-            var full=variants.FirstOrDefault(m=>speechKey==m.key)??variants.FirstOrDefault(m=>m.Local)??
-                variants.FirstOrDefault(m=>Plan.Fits(m)&&Plan.SpaceFor(m))??variants.LastOrDefault();
-            IEnumerable<Model> rows=voices.Where(m=>!SpeechModels.CohereFull(m)||m==full);
+            var rows=data.speech.models.Where(m=>SpeechModels.Matches(m,ShownLanguage));
             switch(speechOrder)
             {
                 case 1:return rows.OrderBy(m=>m.bytes);
@@ -91,7 +86,7 @@ namespace VoiceDesktop
                 buttons[index].BringIntoView();
             };
         }
-        private void VoiceOptions(bool language,bool output=false,bool switcher=false,bool setup=false)
+        private void VoiceOptions(bool language,bool output=false,bool setup=false)
         {
             var rows=Stack();
             var field=Input("","Find a language");
@@ -99,7 +94,7 @@ namespace VoiceDesktop
             var source=output?new[]{ActiveVoice}:data.speech.models;
             string[] values=language?new[]{"en","auto"}.Concat(source.SelectMany(SpeechModels.Codes)
                 .Except(new[]{"en"}).OrderBy(SpeechModels.Language)).ToArray():speechOrders;
-            string current=switcher?switchLanguage:output?CurrentLanguage:setup?SpeechLanguage:language?ShownLanguage:speechOrders[speechOrder];
+            string current=output?CurrentLanguage:setup?SpeechLanguage:language?ShownLanguage:speechOrders[speechOrder];
             string Title(string key)=>output&&key=="auto"?"Auto-detect":language?SpeechModels.Language(key):key;
             foreach(string key in values)
             {
@@ -108,11 +103,6 @@ namespace VoiceDesktop
                 var row=Pair(Label(title,14,selected?Main:Ink,selected?610:500),
                     selected?new Glyph("check",16,Main,2.2):null);
                 var pick=Touch(row,()=>{
-                    if(switcher)
-                    {
-                        switchLanguage=key;keepSpeech=false;
-                        ShowSwitcher();return;
-                    }
                     if(output)
                     {
                         Dismiss();
@@ -160,8 +150,7 @@ namespace VoiceDesktop
                 var firstRow=buttons.FirstOrDefault(b=>b.Visibility==Visibility.Visible);
                 if(firstRow!=null)firstRow.BringIntoView();
             };
-            if(switcher)rows.Children.Add(MarginOf(Link("Back to models",ShowSwitcher,"arrow-left"),0,8));
-            else if(!setup&&!output)rows.Children.Add(MarginOf(Link("Back to speech models",SpeechDialog,"arrow-left"),0,8));
+            if(!setup&&!output)rows.Children.Add(MarginOf(Link("Back to speech models",SpeechDialog,"arrow-left"),0,8));
             Dialog("speechFilter",language?"Speech language":"Sort by",rows,language?435:352,
                 pinned:language?MarginOf(Field(field,"Find a language"),0,0,0,10):null);
             if(language)
@@ -169,24 +158,6 @@ namespace VoiceDesktop
                 ListKeys(shade.Child as FrameworkElement,field,()=>buttons.ToArray());
                 field.Focus();
             }
-        }
-
-        private void PrecisionChoices(Action<Model> choose)
-        {
-            var rows=Stack();
-            foreach(var model in data.speech.models.Where(SpeechModels.CohereFull))
-            {
-                bool selected=speechKey==model.key;
-                var title=ModelName(model);
-                var info=Stack(Label(title,14.5,Ink,610),Space(4),Note(ModelNotes.For(model)));
-                var size=Stack(Label(model.Local?"Installed":FileSize(model.bytes),13,Ink,570),Space(4),
-                    Label(MemoryPlan.Approx(Plan.Usage(model))+" "+Plan.Unit,12.5,Plan.Fits(model)?Muted:Warn,470));
-                var row=Row((ChoiceMark(selected),28),(MarginOf(info,10,0,7),-1),(size,0));
-                var button=Touch(row,()=>{Dismiss();choose(model);},title,selected?Tint:Clear,Soft,10,Pad(12,13));
-                rows.Children.Add(InfoRow(button,model));
-            }
-            rows.Children.Add(MarginOf(Link("Back to speech models",SpeechDialog,"arrow-left"),0,12));
-            Dialog("speechSize","Cohere Transcribe 2",rows,620);
         }
 
         private (FrameworkElement bar,StackPanel list,TextBox text) VoiceControls(Action<Model> choose)
@@ -212,40 +183,35 @@ namespace VoiceDesktop
             var empty=MarginOf(Center(Note("No matching models")),0,24,0,24);
             foreach(var m in models)
             {
-                bool group=SpeechModels.CohereFull(m),selected=speechKey==m.key;
-                var name=group?"Cohere Transcribe 2":ModelName(m);
-                var desc=group?"Choose clean or verbatim text":ModelNotes.For(m);
+                bool selected=speechKey==m.key;
+                var name=ModelName(m);
+                var desc=ModelNotes.For(m);
                 bool clash=(pref.writing!=0||!started)&&plan.Clash(data.Find(writerKey),m);
                 var hint=!plan.SpaceFor(m)?"Low disk space":!plan.Fits(m)?"Low memory":clash?"No room for writer":
                     m.Local?"Installed":m==suggested?"Recommended":"";
-                string detail=group?(selected?m.key=="speech8"?"Q8":m.key=="speech6"?"Q6":"Q4":"3 sizes"):
-                    SpeechModels.Coverage(m);
+                string detail=SpeechModels.Coverage(m);
                 var title=Label(name,14.5,Ink,615,true);
                 var cap=Label(detail,12.5,Muted,500);
-                if(group)cap.Text=selected?detail+"  ·  14 languages":"14 languages";
                 bool streaming=Catalog.Streams(m.key);
                 FrameworkElement coverage=streaming?Stack(cap,Space(3),Label("Streaming",12,Main,570)):(FrameworkElement)cap;
                 var text=Stack(title,Space(4),Label(desc,13,Muted,460,true));
-                var memory=Label(group&&!selected?"Compare sizes":MemoryPlan.Approx(plan.Usage(m))+" "+plan.Unit,
-                    12.5,plan.Fits(m)||group&&!selected?Muted:Warn,520,true);
+                var memory=Label(MemoryPlan.Approx(plan.Usage(m))+" "+plan.Unit,
+                    12.5,plan.Fits(m)?Muted:Warn,520,true);
                 var summary=compact?Stack(Label(cap.Text,12.5,Muted,500),Space(3),memory):coverage;
                 if(compact&&streaming)text.Children.Add(MarginOf(Label("Streaming",12,Main,570),0,3));
-                var amount=Label(group&&!selected?"3 sizes":FileSize(m.bytes),13.5,Ink,560);
+                var amount=Label(FileSize(m.bytes),13.5,Ink,560);
                 amount.HorizontalAlignment=HorizontalAlignment.Right;
                 var status=Label(hint,12,(clash||!plan.SpaceFor(m)||!plan.Fits(m))?Warn:hint=="Installed"?Good:Main,570);
                 status.HorizontalAlignment=HorizontalAlignment.Right;
                 var end=Stack(amount,hint.Length==0?null:MarginOf(status,0,3));
                 end.VerticalAlignment=VerticalAlignment.Center;
                 var row=Row((ChoiceMark(selected),24),(MarginOf(text,12,0,6),-1),
-                    (summary,compact?119:110),(compact?null:memory,120),(end,104),(group?MarginOf(new Glyph("chevron-right",15,Muted),6):Space(1),20));
-                var btn=Touch(row,()=>{
-                    if(group)PrecisionChoices(choose);
-                    else choose(m);
-                },name,selected?Tint:Clear,selected?Tint:Subtle,10,Pad(compact?8:13,10));
+                    (summary,compact?119:110),(compact?null:memory,120),(end,104));
+                var btn=Touch(row,()=>{choose(m);},name,selected?Tint:Clear,selected?Tint:Subtle,10,Pad(compact?8:13,10));
                 AutomationProperties.SetItemStatus(btn,selected?"Selected":hint);
                 var line=InfoRow(btn,m);
                 rows.Children.Add(MarginOf(line,0,1,0,1));
-                buttons.Add((btn,line,name+" "+desc+" "+m.file+" "+(group?"q8 q6 q4 ":"")+
+                buttons.Add((btn,line,name+" "+desc+" "+m.file+" "+
                     (streaming?"streaming continuous ":"")+SpeechModels.LanguageList(m)));
             }
             rows.Children.Add(empty);
@@ -273,7 +239,6 @@ namespace VoiceDesktop
         private void SpeechDialog()
         {
             var controls=VoiceControls(m=>{
-                animateEstimate=speechKey!=m.key;
                 Pick(m);
                 if(shownLanguage!=null&&SpeechModels.Matches(m,shownLanguage))speechLanguage=shownLanguage;
                 Dismiss();

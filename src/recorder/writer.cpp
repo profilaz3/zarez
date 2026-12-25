@@ -36,6 +36,12 @@ int writingWorker(bool cpu,const writing::Profile& profile,bool prime) {
         if (!send(out,model.gpu?"+GPU":"+CPU")) return 2;
         std::string request;
         while (receive(in,request)) {
+            if (request.empty()) {
+                Budget report;
+                model.gpuMemory(report.gpuTotal,report.gpuFree);
+                if (!transfer(out,&report,sizeof(report),true)) break;
+                continue;
+            }
             try {
                 writing::Mode m;
                 writing::Prompt p;

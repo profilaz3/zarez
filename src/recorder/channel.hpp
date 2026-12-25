@@ -1,15 +1,20 @@
 #pragma once
 #include <windows.h>
+#include <cstdint>
 #include <string>
 #include "audio.hpp"
 
 namespace channel {
+struct Budget {
+    uint64_t writerBytes=0, gpuTotal=0, gpuFree=0;
+};
+static_assert(sizeof(Budget)==24);
 // A single outstanding request per pair of anonymous pipes. Never put
 // audio, text or handles on the command line or in temporary files.
 // The old Windows client sent a third DWORD, 0 for English or 1 for
 // auto-detect. A specific language uses up to three ASCII bytes instead.
 // Values 0 and 1 remain the old clean flag for a complete recording.
-enum class Operation:DWORD { Verbatim=0, Clean=1, Begin, Feed, Finish, Reset, Meeting, Microphone };
+enum class Operation:DWORD { Verbatim=0, Clean=1, Begin, Feed, Finish, Reset, Meeting, Microphone, Budget };
 constexpr unsigned maxBlock=2*rate;
 struct Request {
     DWORD count;

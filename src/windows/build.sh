@@ -39,7 +39,7 @@ python3 "$src/fonts.py" "$OUTDIR/Desktop/Fonts"
 cp -R "$OUTDIR/Desktop/Fonts" "$OUTDIR/installer/"
 
 refs=()
-for lib in mscorlib System System.Core System.Xml System.Runtime.Serialization WindowsBase System.Xaml PresentationCore PresentationFramework System.IO.Compression System.Security; do
+for lib in mscorlib System System.Core System.Xml System.Runtime.Serialization WindowsBase System.Xaml PresentationCore PresentationFramework System.IO.Compression System.Security UIAutomationClient UIAutomationTypes; do
     refs+=("-reference:$FRAMEWORK48/$lib.dll")
 done
 compile_wpf() {
@@ -70,7 +70,7 @@ cp "$src/meet/com.zarez.meet.json" "$OUTDIR/Desktop/"
 if [[ $tests == true ]]; then
     compile_wpf Desktop/Screens -define:WINDOW_TESTS -target:exe \
         "$src"/*.cs "$src"/meetings/{Session,Names,Library,Export,AutoExport,AudioPlayer}.cs "${meet_files[@]}" "$src"/installer/{RetainedFiles,Folders}.cs \
-        "$tests_dir"/{WindowTests,RecordingLibraryTests,SelectionTests}.cs "$tests_dir/MeetUiTests.cs" "$NATIVE_UI/Checks.cs"
+        "$tests_dir"/{WindowTests,RecordingLibraryTests,SelectionTests,DesktopFeatureTests}.cs "$tests_dir/MeetUiTests.cs" "$NATIVE_UI/Checks.cs"
     mkdir -p "$output"
     cp -R "$OUTDIR"/Desktop/. "$output/"
     cp "$tests_dir/state.json" "$output/"

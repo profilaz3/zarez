@@ -57,6 +57,7 @@ void sync(bool refreshInputs=false) {
     flag(L"clean",clean); flag(L"automatic",speechLanguage!="en"); flag(L"clipboard",clipboardOnly);
     json+=L"\"language\":"+q(writing::wideName(speechLanguage))+L",";
     flag(L"limit",recent.limit); flag(L"keepHistory",history::keep); flag(L"previews",preview); flag(L"sounds",sounds);
+    flag(L"suggest",suggestions.enabled); flag(L"editors",suggestions.editors);
     flag(L"spacing",smartSpacing); flag(L"commands",commands); flag(L"dictionary",lexicon::library.enabled);
     flag(L"startup",startsWithWindows()); flag(L"idle",idleMinutes); flag(L"paused",paused);
     flag(L"size",indicatorSize); flag(L"top",indicatorTop);
@@ -92,6 +93,13 @@ void sync(bool refreshInputs=false) {
     for (const auto& e:lexicon::library.book().entries) {
         if (json.back()!=L'[') json+=L',';
         json+=L"["+q(e.heard)+L","+q(e.written)+L","+to_wstring(e.shortcut)+L"]";
+    }
+    json+=L"],\"suggestions\":[";
+    if (suggestions.enabled) for (const auto& hint:suggestions.list()) {
+        if (hint.dismissed || hint.examples.size()<2 ||
+            lexicon::library.book().find(hint.change.from)!=dictionary::none) continue;
+        if (json.back()!=L'[') json+=L',';
+        json+=L"["+q(hint.change.from)+L","+q(hint.change.to)+L","+to_wstring(hint.examples.size())+L"]";
     }
     json+=L"],\"stats\":[";
     for (const auto& e:dashboard::stats.rows) {
@@ -163,7 +171,7 @@ void setting(const wstring& key,const wstring& v) {
     else if (key==L"writing" && n<=3) {
         if (continuous) { notify(L"Automatic writing is available in Standard.");return; }
         writer.refresh();
-        if (n && !writer.ready(writing::mode(n))) { notify(L"Choose an installed model in Writing first."); return; }
+        if (n && !writer.ready(writing::mode(n))) { notify(L"Choose an installed writer in Models first."); return; }
         writer.preference=writing::mode(n);
         if (!n) writer.release();
     }
@@ -175,6 +183,7 @@ void setting(const wstring& key,const wstring& v) {
     else if (key==L"limit") recent.resize(n);
     else if (key==L"keepHistory") {
         history::enable(n!=0,recent);
+        if (!history::keep) { suggestions.clear();readback.cancel(); }
         if (history::failed) { history::keep=false; notify(L"Could not save history. Check that the data folder is writable."); }
     }
     else if (key==L"idle" && memory::valid(n) && v==to_wstring(n)) idleMinutes=n;
@@ -190,11 +199,13 @@ void setting(const wstring& key,const wstring& v) {
         else { notify(L"This input is no longer available."); return; }
     } else {
         const std::pair<const wchar_t*,bool*> options[]={
-            {L"clean",&clean},
+            {L"clean",&clean},{L"suggest",&suggestions.enabled},{L"editors",&suggestions.editors},
             {L"clipboard",&clipboardOnly},{L"spacing",&smartSpacing},{L"commands",&commands},
             {L"leftAlt",&controls.leftAlt},{L"selectionKey",&selectionKey},{L"dictionary",&lexicon::library.enabled},{L"previews",&preview},{L"sounds",&sounds},{L"paused",&paused}
         };
         for (auto& item:options) if (key==item.first) *item.second=n!=0;
+        if (!suggestions.editors || !suggestions.enabled || !lexicon::library.enabled) readback.cancel();
+        if (!suggestions.enabled || (key==L"editors" && !suggestions.editors)) suggestions.clear();
     }
     saveSettings();
 }
@@ -226,6 +237,7 @@ void bookAction(const Args& a) {
         }
     }
     auto error=lib.save(std::move(b));
+    if (error.empty() && a[0]==L"saveRule" && a.size()>=3) suggestions.ignore(a[2]);
     if (error.empty()) event(L"savedRule",a[0]==L"deleteRule"?L"Entry removed":L"Entry saved");
     else event(L"ruleError",error);
 }
@@ -290,6 +302,43 @@ void handle(const wstring& request) {
     }
     const auto& cmd=a[0];
     if (cmd==L"sessionDraft" && a.size()==2) { pendingRecordingDraft=a[1]==L"1";return; }
+    if (cmd==L"beginTool") {
+        if (quitting || locked || !desktop::ready() || inSession() || menuOpen || controls.choosing ||
+            installer.current || mode || busy || loading || writer.running() || GetForegroundWindow()!=desktop::window) {
+            event(L"toolPermit",L"Finish the current task and bring Zarez to the front.");
+            return;
+        }
+        stopMeter();unload();
+        activeTool=a.size()==2 && a[1]==L"Translate"?ToolKind::Translate:
+            a.size()==2 && a[1]==L"Compare"?ToolKind::VoiceTest:ToolKind::Other;
+        setRecording(RecordingTask::Tools);
+        event(L"toolPermit",L"ok");
+        stream();
+        return;
+    }
+    if (recordingTask==RecordingTask::Tools) {
+        if (cmd==L"typeTranslation" && activeTool==ToolKind::Translate && a.size()==5) {
+            // The desktop has already checked the focused UI Automation
+            // element. Recheck both window handles before every input batch.
+            const auto w=reinterpret_cast<HWND>(std::wcstoull(a[1].c_str(),nullptr,10));
+            const auto f=reinterpret_cast<HWND>(std::wcstoull(a[2].c_str(),nullptr,10));
+            DWORD process=0;
+            bool ok=!locked && !quitting && w && f && GetWindowThreadProcessId(w,&process) &&
+                process!=GetCurrentProcessId() && process==std::wcstoul(a[3].c_str(),nullptr,10) &&
+                w!=desktop::window && IsWindowEnabled(f) && !selection::terminalWindow(selected::className(w)) &&
+                (selected::className(f)!=L"Edit" || (correction::native(f) && !(GetWindowLongW(f,GWL_STYLE)&ES_READONLY))) &&
+                !a[4].empty() && a[4].size()<=4096 &&
+                std::none_of(a[4].begin(),a[4].end(),[](wchar_t ch){return ch<32 || ch==127;});
+            if (!ok || insertText(a[4],w,f)!=Insertion::Done) event(L"toolNotice",L"Typing stopped. Copy the translation here.");
+        } else if (cmd==L"endTool") {
+            ModelClient::weightsFolder=places::modelFolder(dataFolder);
+            findSpeechModel();writer.refresh();
+            setRecording(RecordingTask::None);
+            stream();sync();
+        } else if (cmd==L"beginSession") event(L"sessionPermit",L"Finish the current task first.");
+        else if (cmd==L"copy" && a.size()==2) notify(copyText(a[1])?L"Copied to clipboard":L"Clipboard unavailable. Try again.");
+        return;
+    }
     if (cmd==L"beginSession") { reserveRecording(a);return; }
     if (cmd==L"sessionAlert" && a.size()==3) { trayAlert(a[1],a[2]);return; }
     if (inSession()) {
@@ -351,7 +400,7 @@ void handle(const wstring& request) {
     if (cmd==L"labRecord" || cmd==L"labTest" || cmd==L"labBench" || cmd==L"labSave") { promptCommand(a); return; }
     if (remote::handle(a)) return;
     if (cmd==L"init" || cmd==L"refresh") {
-        if (!mode && !busy) findSpeechModel();
+        if (!mode && !busy) { findSpeechModel(); collectBudget(); checkBudget(); }
         writer.refresh(); sync(true); downloadStatus();
         if (cmd==L"init" && !greeting.empty()) { notify(greeting);greeting.clear(); }
         return;
@@ -397,12 +446,28 @@ void handle(const wstring& request) {
         writeAgain(unsigned(index(a[1])),writing::mode(unsigned(index(a[2]))));
         sync(); return;
     }
+    if (cmd==L"ignoreSpelling" && a.size()==2) { suggestions.ignore(a[1]);sync();return; }
+    if (cmd==L"corrected" && a.size()==4 && suggestions.enabled && lexicon::library.enabled) {
+        auto id=index(a[1]),version=index(a[2]);
+        if (version>3) return;
+        for (const auto& row:recent.entries) if (row.id==id) {
+            const auto& drafts=row.drafts;
+            const auto& before=version==0?drafts.source(row.text):version==1?drafts.polish:
+                version==2?drafts.summary:drafts.cleanup;
+            if (suggestions.add(spellingHints::edit(before,a[3]),row.id,lexicon::library.book())) {
+                sync();notify(L"Review a suggested spelling in Dictionary.");
+            }
+            break;
+        }
+        return;
+    }
     if (cmd==L"checkWriting") {
         writer.refresh();
         notify(writer.available?L"Writing pack found":L"Writing pack not found. Check the folder location.");
     }
     if (cmd==L"setting" && a.size()==3) setting(a[1],a[2]);
     else if (cmd==L"clearHistory") {
+        suggestions.clear();readback.cancel();
         recent.entries.clear(); previousTarget=nullptr; previousUndo.clear(); sessionUndo.clear(); previousClipboard=0;
         dictionaryEditor.clearReview(); notify(L"History cleared");
     } else if (cmd==L"resetStats") {

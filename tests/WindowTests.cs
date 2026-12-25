@@ -255,7 +255,7 @@ partial class Desk {
            RestoreChoices(new ModelChoices(folder));
            started=true;Render();UpdateLayout();
            if(writerKey!=ModelChoices.None||!Walk(root).OfType<Button>().Any(b=>
-               b.IsVisible&&AutomationProperties.GetName(b)=="Add a writing model"))
+               b.IsVisible&&AutomationProperties.GetName(b)=="Download · "+ModelName(data.Find(Catalog.DefaultWriter))))
                throw new Exception("No way to add a second model after choosing speech only");
            Pick(data.Find("speech4"));Pick(data.Find("fast"));
            if(picks.Read(true)!=null||picks.Read(false)!=null||!RetainedFiles.OnlyData(folder))
@@ -295,10 +295,10 @@ partial class Desk {
        shownLanguage=before=="de"?"fr":"de";
        if(SpeechLanguage!=before||ShownLanguage==before)throw new Exception("Browsing changed the spoken language");
        shownLanguage=null;
-       // A pair cannot be switched while a recording runs.
+       // A model cannot be switched while a recording runs.
        recordStage=RecordStage.Decoding;
-       OpenSwitcher(false,false);
-       bool blocked=sheet==null;
+       SelectFile(data.speech.models.First());
+       bool blocked=sheet==null&&pending.Length==0;
        BeginSetup(data.speech.models.First(),null);
        blocked&=!preparing;
        recordStage=RecordStage.Setup;
@@ -524,7 +524,7 @@ partial class Desk {
           {
               Go(page);
               await shot(prefix+page,night);
-              if(page=="models"){ChooseModel(false,false,true);await shot(prefix+"cleanup",night);Dismiss();}
+              if(page=="models"){click("This PC");await shot(prefix+"hardware",night);Dismiss();}
           }
           foreach(var tabName in new[]{"Controls","Text","Meetings","Advanced"})
           {
@@ -541,102 +541,135 @@ partial class Desk {
    }
    private static string LiveTranscript(TextBlock block)=>
        String.Concat(block.Inlines.OfType<System.Windows.Documents.Run>().Select(r=>r.Text));
-        private void CheckPairPlans()
-        {
-            var state=read("fresh");
-            var pc=Example();
-            MemoryPlan forModel(string key)=>new MemoryPlan(pc,false,state.speech.free,state.speech.reserve);
-            ModelPair[] suggestions(string language="en",Model fixedVoice=null)=>
-                Pairing.Suggest(state,forModel,language,fixedVoice).ToArray();
-            var english=suggestions();
-            if(!english.Select(x=>x.Writer?.key).SequenceEqual(new string[]{null,"bonsai4","fast","sotto"}) ||
-                english.Any(p=>!p.Fits || p.Download!=p.Voice.bytes+(p.Writer?.bytes??0) ||
-                  p.Peak<p.Memory.Usage(p.Voice) || (p.Writer?.bytes??0)>Catalog.MaxWriterDownload))
-                throw new Exception("English pair tasks or estimates");
-            if(english.Any(p=>p.Voice.key!=Catalog.DefaultSpeech))
-                throw new Exception("English pairs should start with the default speech model");
-            if(suggestions("hr").Any(x=>x.Writer!=null || !SpeechModels.Matches(x.Voice,"hr")) ||
-                suggestions("de").Last().Writer?.key!="spokenly")
-                throw new Exception("Spoken language lost in pair");
-            state.settings.continuous=1;
-            if(suggestions().Length!=0 || suggestions("de",state.Find("speech-realtime")).Length!=0)
-                throw new Exception("Continuous must never suggest a pair");
-            state.settings.continuous=0;
-            pc=new Machine{Ram=8*MemoryPlan.GiB,FreeRam=3*MemoryPlan.GiB,Threads=4};
-            if(suggestions()[1].Voice.key!="speech-110" || suggestions().Any(p=>!p.Memory.Cpu))
-                throw new Exception("Lightweight pair missing on CPU");
-            var fixedVoice=state.Find("speech-en");
-            state.speech.free=state.speech.reserve+fixedVoice.bytes;
-            if(suggestions("en",fixedVoice).Length!=1)throw new Exception("Pair exceeded disk budget");
-            fixedVoice.installed=1;
-            var withLocal=suggestions("en",fixedVoice);
-            if(withLocal.Any(p=>p.Voice!=fixedVoice||p.Download!=(p.Writer?.bytes??0)))
-                throw new Exception("Fixed voice or download allowance lost");
-            state.speech.free=0;state.Find("sotto").installed=1;
-            if(suggestions("en",fixedVoice).Any(p=>p.Writer!=null))throw new Exception("Suggested a pair that does not fit in RAM");
-            pc=new Machine{Ram=8*MemoryPlan.GiB,FreeRam=6*MemoryPlan.GiB,Threads=4};
-            if(suggestions("en",fixedVoice).Length!=2 || suggestions("en",fixedVoice).Any(p=>p.Download!=0))
-                throw new Exception("Offline pairs lost");
-            Console.WriteLine("Pair budgets, installed files, language filtering, retention of current speech and streaming eligibility passed.");
-        }
-
-        private async Task CheckSwitcher()
-        {
-            CheckPairPlans();
-            machine=Example();
-            started=true;Receive(new Message{state=read("installed")});CheckUnsaved();
-            var previous=TestSend;
-            object[] command=null;
-            TestSend=x=>command=x;
-            started=true;speechLanguage="en";speechKey=null;writerKey=null;speechPicked=writerPicked=false;
-            var ordinary=read("installed");
-            ordinary.Find("speech-en").installed=1;
-            ordinary.Find("sotto").installed=1;
-            ordinary.Find("speech-multi").installed=1;
-            Receive(new Message{state=ordinary});Go("home",false);
-            click("Speech model");await shot("w-model-switcher");
-            if(sheet!="switcher")throw new Exception("No direct model switch");
-            var search=Walk(shade).OfType<TextBox>().Single();
-            search.Text="streaming";UpdateLayout();
-            if(Walk(shade).OfType<Button>().Count(b=>b.IsVisible&&AutomationProperties.GetItemStatus(b).Contains(" · "))!=3)
-                throw new Exception("Quick search should find all three streaming choices");
-            click("Use model "+ModelName(data.Find("speech-en")));
-            if(!command.Select(S).SequenceEqual(new[]{"useModel","speech-en","en"}))
-                throw new Exception("Quick speech selection changed writing");
-            Receive(new Message{labInstalled="speech-en",selected=1});
-            Receive(new Message{state=ordinary});Go("home",false);
-            click("Speech model");click("Pairs");await shot("w-pairs");
-            click("Keep current speech model");
-            await shot("w-fixed-pairs");
-            click("Use pair Small corrections");
-            if(!command.Select(S).SequenceEqual(new[]{"setupModels","speech4","sotto","en","standard"})||!preparing)
-                throw new Exception("Keep current speech failed");
-            Receive(new Message{setupResult="Download cancelled."});
-            if(preparing||switchRequest||route!="home"||speechKey!="speech4"||writerKey!=ModelChoices.None)
-                throw new Exception("Cancelled switch changed draft choices");
-            click("Speech model");click("Pairs");
-            click("Use pair Small corrections");
-            if(!command.Select(S).SequenceEqual(new[]{"setupModels","speech-en","sotto","en","standard"}))
-                throw new Exception("Pair did not target Standard");
-            var ready=read("installed");
-            ready.speech.selected="speech-en";ready.Find("speech-en").installed=1;
-            ready.settings.writing=3;ready.settings.continuous=0;
-            ready.lab.saved[3].model="sotto";ready.Find("sotto").installed=1;
-            Receive(new Message{state=ready});Receive(new Message{setupResult=""});
-            if(switchRequest||preparing||route!="home"||pref.writing!=3||pref.continuous!=0)
-                throw new Exception("Pair switch stalled");
-            Go("models",false);click("Suggested pairs");click("Choose switcher language");click("German");
-            if(Walk(shade).OfType<Button>().Any(b=>AutomationProperties.GetName(b).Contains("Small corrections")))
-                throw new Exception("English-only cleanup leaked into German pairs");
-            Dismiss();
-            var oldWidth=Width;var oldHeight=Height;
-            Width=640;Height=555;await Task.Delay(165);
-            await shot("w-pairs-models-compact");
-            click("Suggested pairs");await shot("w-pairs-compact");
-            Dismiss();Width=oldWidth;Height=oldHeight;await Task.Delay(165);
-            TestSend=previous;
-            Console.WriteLine("Quick switching, pairing, rollback and continuous settings passed.");
-        }
+   private async Task CheckModelBrowser()
+   {
+      machine=Example();
+      started=true;Receive(new Message{state=read("installed")});CheckUnsaved();
+      toastTimer.Stop();toast.Visibility=Visibility.Collapsed;
+      var previous=TestSend;
+      object[] command=null;
+      TestSend=x=>command=x;
+      void Sent(params string[] expected)
+      {
+          if(command==null||!command.Select(S).SequenceEqual(expected))
+              throw new Exception("Missing model command "+String.Join(", ",expected));
+          command=null;
+      }
+      State Fixture(long? room)
+      {
+          var state=read("fresh");
+          var samples=DashboardFixture();
+          state.recent=samples.recent;state.stats=samples.stats;
+          state.speech.selected="speech-nano";
+          state.lab.saved[1].model=state.lab.saved[2].model="bonsai4";
+          state.settings.writing=1;
+          state.settings.theme=Theme.Graphite;
+          state.ready=room.HasValue?1:0;state.writerLimit=room;state.cleanupRamLimit=0;
+          state.Find("speech-nano").installed=state.Find("bonsai4").installed=1;
+          state.Find("speech-en").installed=state.Find("bonsai2").installed=1;
+          return state;
+      }
+      IEnumerable<string> Actions()
+      {
+          UpdateLayout();
+          return Walk(root).OfType<Button>().Where(b=>b.IsVisible).Select(AutomationProperties.GetName);
+      }
+      bool Warning()
+      {
+          UpdateLayout();
+          return Walk(root).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.StartsWith("Low free memory"));
+      }
+      long room=Fixture(null).Find("bonsai4").bytes;
+      speechLanguage=null;started=true;speechPicked=writerPicked=false;
+      Receive(new Message{state=Fixture(0)});Go("home",false);
+      if(!Warning()||!Plan.Possible(ActiveWriter,ActiveVoice))throw new Exception("Transient shortage mistaken for a permanent limit");
+      if(Actions().Any(a=>a=="Speech model"||a=="After recording"||a=="Change"||a=="Suggested pairs")||
+          Actions().Count(a=>a=="Models")!=1)throw new Exception("Duplicate model controls on Dictate");
+      Receive(new Message{state=Fixture(room)});
+      if(Warning())throw new Exception("Stale worker warning on Dictate");
+      await shot("w-dictate-recovered",true);
+      click("Models");
+      if(route!="models"||sheet!=null||!Actions().Contains("Use · "+ModelName(data.Find("speech-en")))||
+          !Actions().Contains("Use · "+ModelName(data.Find("bonsai2"))))throw new Exception("Direct speech and writing choices missing");
+      if(!data.speech.models.Concat(data.lab.models).Where(m=>m.Offered)
+          .All(m=>Actions().Count(a=>a=="About "+m.name)==1))throw new Exception("A file was hidden behind another selection");
+      await shot("w-models-direct",true);
+      click("This PC");await shot("w-models-hardware",true);
+      Receive(new Message{state=Fixture(0)});
+      if(!Warning()||Walk(shade).OfType<TextBlock>().Any(t=>t.Text.Contains("12.0 GiB available")))
+          throw new Exception("Incorrect available memory or stale PC details");
+      Receive(new Message{state=Fixture(room)});
+      if(Warning())throw new Exception("Warning outlived the shortage");
+      Dismiss();
+      click("About "+ActiveWriter.name);
+      Receive(new Message{state=Fixture(0)});
+      bool InDetails()=>Walk(shade).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.StartsWith("Low free memory"));
+      UpdateLayout();if(!InDetails())throw new Exception("Open writer details missed the low memory signal");
+      Receive(new Message{state=Fixture(room)});
+      UpdateLayout();if(InDetails()||sheet!="details")throw new Exception("Open writer details did not recover");
+      Dismiss();
+      search.Focus();search.Text="streaming";search.Select(2,3);
+      Receive(new Message{state=Fixture(0)});UpdateLayout();
+      if(search.Text!="streaming"||search.SelectedText!="rea")throw new Exception("Memory refresh dropped search text or selection");
+      Receive(new Message{state=Fixture(room)});
+      if(Actions().Count(n=>n.StartsWith("About "))!=3)throw new Exception("Search did not show three streaming models");
+      click("Use · "+ModelName(data.Find("speech-en")));
+      Sent("useModel","speech-en","en");
+      Receive(new Message{labInstalled="speech-en",selected=1});
+      search.Text="";click("Use · "+ModelName(data.Find("bonsai2")));
+      Sent("useModel","bonsai2");
+      Receive(new Message{labInstalled="bonsai2",selected=1});
+      click("Download · "+ModelName(data.Find("speech8")));Sent("getAndUse","speech8","en");
+      Receive(new Message{labDownload="speech8",queued="",bytes=9988});
+      click("Queue · "+ModelName(data.Find("sotto")));Sent("queueModel","sotto");
+      Receive(new Message{labDownload="speech8",queued="sotto",bytes=19988});
+      click("Unqueue · "+ModelName(data.Find("sotto")));Sent("unqueueModel");
+      Receive(new Message{labDownload="speech8",queued="",bytes=29988});
+      click("Cancel · "+ModelName(data.Find("speech8")));Sent("cancelModel");
+      Receive(new Message{labInstallError="Download cancelled.",modelKey="speech8"});
+      click("Summarize");Sent("setting","writing","2");
+      click("Clean up");
+      if(command!=null||sheet!=null||requestedMode!=3||Actions().Contains("Use · "+ModelName(data.Find("bonsai2"))))
+          throw new Exception("Missing writer changed the saved mode or opened another selector");
+      click("Download · "+ModelName(data.Find("sotto")));
+      Sent("getAndUse","sotto");
+      Receive(new Message{labDownload="sotto",bytes=98000});
+      click("Cancel · "+ModelName(data.Find("sotto")));Sent("cancelModel");
+      Receive(new Message{labInstallError="Download cancelled.",modelKey="sotto"});
+      if(activateModel!=""||pref.writing!=1||command!=null)throw new Exception("Cancelled installation changed the output");
+      click("Download · "+ModelName(data.Find("sotto")));Sent("getAndUse","sotto");
+      Receive(new Message{labDownload="sotto",bytes=98000});
+      var clean=Fixture(room);
+      clean.lab.saved[3].model="sotto";clean.Find("sotto").installed=1;
+      Receive(new Message{state=clean});
+      Receive(new Message{labInstalled="sotto",selected=1});
+      Sent("setting","writing","3");
+      if(requestedMode!=0||activateModel!="")throw new Exception("Pending choice not cleared");
+      Receive(new Message{state=Fixture(null)});
+      machine=Example();machine.Budget=128*MemoryPlan.MiB;
+      Go("home",false);
+      if(!Warning())throw new Exception("Missing desktop pressure warning");
+      int checks=0;
+      TestDetect=()=>{checks++;return Task.FromResult(Example());};
+      Activate();await Task.Delay(150);
+      RefreshMemory(false);
+      if(Warning()||checks!=1)throw new Exception("Unloaded recorder held a stale hardware snapshot");
+      RefreshMemory(false);
+      if(checks!=1)throw new Exception("Unnecessary hardware poll");
+      TestDetect=null;
+      machine=Example(1);Render();
+      if(Warning()||!Plan.Clash(ActiveWriter,ActiveVoice)||Plan.Possible(ActiveWriter,ActiveVoice))
+          throw new Exception("Undersized machine incorrectly treated as a temporary shortage");
+      machine=Example();toastTimer.Stop();toast.Visibility=Visibility.Collapsed;
+      var oldWidth=Width;var oldHeight=Height;
+      Width=640;Height=555;await Task.Delay(165);
+      await shot("w-dictate-compact",true);
+      Go("models",false);
+      await shot("w-models-compact",true);
+      Width=oldWidth;Height=oldHeight;await Task.Delay(165);
+      TestSend=previous;
+      Console.WriteLine("Direct catalog, recovery with and without a worker, cancel, explicit output activation and compact layout passed.");
+   }
    private async Task CheckStreaming() {
       machine=Example();
       started=true;speechPicked=writerPicked=false;
@@ -649,16 +682,15 @@ partial class Desk {
       Receive(new Message{state=ordinary}); Go("home",false);
       if(!data.speech.models.Where(v=>Catalog.Streams(v.key)).Select(v=>v.key).OrderBy(k=>k)
            .SequenceEqual(new[]{"speech-en","speech-multi","speech-realtime"}))throw new Exception("Invalid streaming catalog");
-      string use="Use model "+ModelName(data.Find("speech-en"));
-      string get="Download "+ModelName(data.Find("speech-multi"));
+      string use="Use · "+ModelName(data.Find("speech-en"));
+      string get="Download · "+ModelName(data.Find("speech-multi"));
       click("Continuous");await shot("w-stream-picker");
-      var options=Walk(shade).OfType<Button>().Where(b=>b.IsVisible).Select(b=>AutomationProperties.GetName(b)).ToArray();
-      if(sheet!="streaming" || !options.Contains(use) || !options.Contains(get) ||
-          options.Count(n=>n.StartsWith("Use model ")||n.StartsWith("Download "))!=3 ||
-          options.Contains("Pairs") || options.Contains("Speech") ||
-          !options.Contains("Download "+ModelName(data.Find("speech-realtime"))))
+      var options=Walk(content).OfType<Button>().Where(b=>b.IsVisible).Select(b=>AutomationProperties.GetName(b)).ToArray();
+      if(sheet!=null||route!="models"||!options.Contains(use)||!options.Contains(get)||
+          options.Count(n=>n.StartsWith("Use · ")||n.StartsWith("Download · "))!=3||
+          !options.Contains("Download · "+ModelName(data.Find("speech-realtime"))))
           throw new Exception("Continuous must only offer streaming models");
-      click("Close");
+      click("Cancel");
       if(pref.continuous!=0 || data.speech.selected!="speech4")throw new Exception("Closing changed the active mode");
       click("Continuous");click(get);
       if(!command.Select(S).SequenceEqual(new[]{"streamModel","speech-multi","en"}) || route!="models")
@@ -687,10 +719,10 @@ partial class Desk {
               throw new Exception("Writer or pair control visible in Continuous on "+route);
       }
       NoLiveWriters();
-      click("Speech model");NoLiveWriters();
-      if(sheet!="streaming")throw new Exception("Continuous picker reopened as Standard");
-      click("Close");Go("models",false);await shot("w-stream-models");NoLiveWriters();
-      click("Switch to Standard");
+      click("Models");NoLiveWriters();
+      if(sheet!=null||route!="models"||!StreamSelection)throw new Exception("Continuous picker reopened as Standard");
+      await shot("w-stream-models");NoLiveWriters();
+      click("Use Standard");
       if(!command.Select(S).SequenceEqual(new[]{"setting","continuous","0"}))
           throw new Exception("Cannot leave Continuous from Models");
       SettingsTab("Text");await shot("w-stream-output");NoLiveWriters();
@@ -699,8 +731,10 @@ partial class Desk {
       if(!command.Select(S).SequenceEqual(new[]{"setting","continuous","0"}))
           throw new Exception("Standard is unreachable");
       stream.settings.continuous=0;Receive(new Message{state=stream});UpdateLayout();
-      if(!Walk(root).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b)=="After recording"))
+      click("Models");UpdateLayout();
+      if(!Walk(content).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b)=="Polish"))
           throw new Exception("Standard writing control did not return");
+      Go("home",false);
       click("Continuous");
       if(!command.Select(S).SequenceEqual(new[]{"setting","continuous","1"}) || sheet!=null)
           throw new Exception("Active streaming model should not require a second selection");
@@ -740,9 +774,9 @@ partial class Desk {
       Receive(new Message{state=state});Go("home",false);
       var voice=data.Find("speech4");
       int changed=0;
-      TestSend=fields=>changed++;
-      click("Speech model");
-      var list=shade.Child;
+      TestSend=fields=>{if(S(fields[0])!="refresh")changed++;};
+      Go("models",false);
+      var list=content.Child;
       var searchBox=Walk(list).OfType<TextBox>().Single();
       searchBox.Text="cohere";
       UpdateLayout();
@@ -763,9 +797,9 @@ partial class Desk {
       await shot("w-model-precision");
       click("Technical");await shot("w-model-file");
       click("Back");
-      if(sheet!="switcher"||shade.Child!=list||searchBox.Text!="cohere"||changed!=0)
+      if(sheet!=null||content.Child!=list||searchBox.Text!="cohere"||changed!=0)
           throw new Exception("Reading details changed the model or reset the list");
-      Dismiss();
+      Go("home",false);
       click("Continuous");
       click("About "+data.Find("speech-en").name);click("Compare");click("Change comparison model");
       UpdateLayout();
@@ -775,9 +809,9 @@ partial class Desk {
            Catalog.Streams(v.key)&&label=="Compare with "+ModelName(v))))
            throw new Exception("Continuous comparison offered a non-streaming model");
       click("Close");
-      if(sheet!="streaming")throw new Exception("Lost the streaming picker");
-      Dismiss();click("Speech model");click("Pairs");click("About Small corrections");
-      await shot("w-pair-overview");click("Writing file");click("Speech file");click("Back");Dismiss();
+      if(sheet!=null||route!="models"||!StreamSelection)throw new Exception("Lost the streaming list");
+      Go("models",false);choosingStream=false;Render();
+      click("This PC");await shot("w-model-device");Dismiss();
       machine=Example(1);Width=640;Height=555;await Task.Delay(200);
       Details(data.Find("speech8"));await shot("w-model-low-memory");
       if(!Walk(shade).OfType<TextBlock>().Any(b=>b.Text=="Over budget"))
@@ -977,9 +1011,10 @@ partial class Desk {
       Console.WriteLine("Windows animation setting "+SystemParameters.ClientAreaAnimation);
       if(args.Contains("--reduced-motion")&&SystemParameters.ClientAreaAnimation)
           throw new Exception("Disable Windows animations before running this check");
+      if(args.Contains("--features")){await CheckDesktopFeatures();return;}
       if(args.Contains("--themes")){await CheckThemes();return;}
       if(args.Contains("--streaming")){await CheckStreaming();return;}
-      if(args.Contains("--pairs")){await CheckSwitcher();return;}
+      if(args.Contains("--models")||args.Contains("--pairs")){await CheckModelBrowser();return;}
       if(args.Contains("--info")){await CheckModelFacts();return;}
       if(args.Contains("--sessions")){await CheckRecordings();return;}
       if(args.Contains("--google-meet")){await CheckGoogleMeet();return;}
@@ -1012,7 +1047,7 @@ partial class Desk {
       TestFolder=()=>@"C:\Old copy";click("Bring in your data");TestFolder=null;
       if(!request.Select(S).SequenceEqual(new[]{"bringData",@"C:\Old copy"}))throw new Exception("Earlier data request lost");
       click("Change speech model");await shot("w-speech-models");
-      if(VoiceList(VoiceSuggestion()).Count()!=18)throw new Exception("Speech list incomplete");
+      if(VoiceList(VoiceSuggestion()).Count()!=data.speech.models.Count(m=>SpeechModels.Matches(m,ShownLanguage)))throw new Exception("Speech list incomplete");
       int Choices()=>Walk(shade).OfType<Button>().Count(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("About "));
       var voiceQuery=Walk(shade).OfType<TextBox>().Single();
       voiceQuery.Text="qwen";UpdateLayout();
@@ -1031,7 +1066,10 @@ partial class Desk {
       if(VoiceList(VoiceSuggestion()).First().key!="speech-tiny")throw new Exception("Tiny model missing");
       click("Sort speech models");click("Recommended");
       if(VoiceList(VoiceSuggestion()).First().key!="speech-nano")throw new Exception("The default model should lead the list");
-      click("Cohere Transcribe 2");await shot("w-speech-precision");click(ModelName(data.Find("speech6")));
+      UpdateLayout();
+      if(Walk(shade).OfType<Button>().Count(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("Cohere Transcribe 2 · Q"))!=3)
+          throw new Exception("Full precisions must be directly selectable");
+      click(ModelName(data.Find("speech6")));
       if(speechKey!="speech6"||started||sheet!=null)throw new Exception("Precision choice lost");
       click("Spoken language");
       Walk(shade).OfType<TextBox>().Single().Text="Croat";
@@ -1050,7 +1088,7 @@ partial class Desk {
       if(speechKey!="speech-nano"||writerKey!="bonsai4")throw new Exception("English did not restore the defaults");
       click("Change speech model");click(ModelName(data.Find("speech-en")));
       click("Change writing model");await shot("w-writing-models");click("No writing model");
-      if(writerKey!=ModelChoices.None||!TaskModels().Select(m=>m.key).SequenceEqual(new[]{"bonsai4","fast","sotto"}))
+      if(writerKey!=ModelChoices.None||!TaskModels().Select(m=>m.key).OrderBy(k=>k).SequenceEqual(data.lab.models.Where(CanGuideWriter).Select(m=>m.key).OrderBy(k=>k)))
           throw new Exception("Expected three writing models plus none");
       await shot("w-speech-only");
       click("Change writing model");click(ModelName(data.Find("sotto")));
@@ -1069,67 +1107,65 @@ partial class Desk {
       click("Choose a speech model");
       if(route!="models"||started)throw new Exception("Missing setup route after skipping");
       click("Set up later");Go("models");
-      click("Choose writer");await shot("w-task-dialog");click("All cleanup models"); await shot("w-choose");
-      foreach(var m in data.lab.models.Where(m=>m.IsCleanup))
-          if(!Walk(shade).OfType<TextBlock>().Any(t=>t.Text==ModelNotes.For(m)) ||
-             Checks.First(m.key)<=Checks.Load(m.key) || Checks.Warm(m.key)<=0 || Checks.CleanupKept(m.key)<1)
-              throw new Exception("Missing cleanup model evidence for "+m.key);
-      var cleanFilter=Walk(shade).OfType<TextBox>().Single();
-      cleanFilter.Text="punctuation";
-      if(FirstWriter()!=ModelName(data.Find("whispy")))throw new Exception("Task search does not find Whispy");
-      click("Clear search");
-      click("Filter by language");click("German");await shot("w-cleanup-language");
-      if(FirstWriter()!=ModelName(data.Find("spokenly"))||writerKey!="fast")
-          throw new Exception("Language filter did not preserve selection");
-      click("Filter by language");click("All languages");
-      click("Sort cleanup models");click("File size");
-      if(FirstWriter()!=ModelName(data.Find("sotto")))throw new Exception("Incorrect cleaner size sort");
-      click("Sort cleanup models");click("First result");
-      if(FirstWriter()!=ModelName(data.Find("fast")))throw new Exception("Incorrect first-result sort");
-      click("About "+data.Find("fast").name);await shot("w-cleanup-info");click("Back");
-      click("Polish & summarize");await shot("w-all-writers");
-      var box=Walk(shade).OfType<TextBox>().Single();
-      foreach(var m in data.lab.models.Where(m=>!m.IsCleanup&&m.Offered))
-          if(!Walk(shade).OfType<TextBlock>().Any(t=>t.Text==ModelNotes.For(m)))
-              throw new Exception("No description in picker for "+m.key);
-      box.Text="qwen";await shot("w-search-writers");
-      var matches=Walk(shade).OfType<Button>().Where(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("Qwen")).Count();
-      if(matches!=2 || Walk(shade).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("Bolt ")))
-          throw new Exception("Writer search returned the wrong models");
-      box.Text="invalid..";
-      if(!Walk(shade).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.Contains("No writers match")))
-          throw new Exception("Empty writer search needs feedback");
-      click("Clear search");
-      if(box.Text!="" || writerKey!="fast")throw new Exception("Search changed the chosen model");
+      await shot("w-choose");
+      void Trial(int mode)
+      {
+          OpenLab(null,mode);
+          click("Try another writing model");
+          if(sheet!=null||route!="models"||trialMode!=mode)throw new Exception("Draft left the shared catalog");
+      }
       string FirstWriter()
       {
           UpdateLayout();
-          var names=data.lab.models.Select(ModelName).ToList();
-          return Walk(shade).OfType<Button>().Where(b=>b.IsVisible).Select(AutomationProperties.GetName).First(names.Contains);
+          var firstName=Walk(content).OfType<Button>().Where(b=>b.IsVisible).Select(AutomationProperties.GetName)
+              .First(n=>n.StartsWith("About ")).Substring(6);
+          return ModelName(data.lab.models.First(m=>m.name==firstName));
       }
+      Trial(3);
+      foreach(var m in data.lab.models.Where(m=>m.IsCleanup))
+          if(Checks.First(m.key)<=Checks.Load(m.key)||Checks.Warm(m.key)<=0||Checks.CleanupKept(m.key)<1)
+              throw new Exception("Missing cleanup model evidence for "+m.key);
+      search.Text="punctuation";
+      if(FirstWriter()!=ModelName(data.Find("whispy")))throw new Exception("Task search does not find Whispy");
+      search.Text="German";await shot("w-cleanup-language");
+      if(FirstWriter()!=ModelName(data.Find("spokenly"))||writerKey!="fast")
+          throw new Exception("Language search changed the active selection");
+      search.Clear();click("File size");
+      if(FirstWriter()!=ModelName(data.Find("sotto")))throw new Exception("Incorrect cleaner size sort");
+      click("First edit");
+      if(FirstWriter()!=ModelName(data.Find("fast")))throw new Exception("Incorrect first-result sort");
+      click("About "+data.Find("fast").name);await shot("w-cleanup-info");click("Back");
+      Trial(1);await shot("w-all-writers");
+      search.Text="qwen";await shot("w-search-writers");
+      var matches=Walk(content).OfType<Button>().Count(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("About Qwen"));
+      if(matches!=2||Walk(content).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b).StartsWith("About Bolt ")))
+          throw new Exception("Writer search returned the wrong models");
+      search.Text="invalid..";UpdateLayout();
+      if(!Walk(content).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.Contains("No matching writing")))
+          throw new Exception("Empty writer search needs feedback");
+      search.Clear();
       if(data.lab.models.Where(m=>!m.IsCleanup).Any(m=>Checks.PolishKept(m.key)<0||Checks.SummaryKept(m.key)<0))
           throw new Exception("Missing local writing checks");
       click("Summary");await shot("w-ranked");
-      if(FirstWriter()!=ModelName(data.lab.models.Where(m=>m.Offered&&!m.IsCleanup).OrderByDescending(m=>Checks.SummaryKept(m.key)).ThenBy(m=>m.bytes).First()))throw new Exception("Incorrect Summary sort");
+      var general=data.lab.models.Where(m=>m.Offered&&!m.IsCleanup);
+      if(FirstWriter()!=ModelName(general.OrderByDescending(m=>Checks.SummaryKept(m.key)).ThenBy(m=>m.bytes).First()))
+          throw new Exception("Incorrect Summary sort");
       click("File size");
-      if(FirstWriter()!=ModelName(data.lab.models.Where(m=>!m.IsCleanup).OrderBy(m=>m.bytes).First()))throw new Exception("Incorrect file-size sort");
-      var filtered=Walk(shade).OfType<TextBox>().Single();
-      filtered.Text="qwen";click("Polish");
-      if(FirstWriter()!=ModelName(data.lab.models.Where(m=>m.Offered&&m.key.StartsWith("qwen")).OrderByDescending(m=>Checks.PolishKept(m.key)).ThenBy(m=>m.bytes).First())||modelQuery!="qwen"||writerKey!="fast")
+      if(FirstWriter()!=ModelName(general.OrderBy(m=>m.bytes).First()))throw new Exception("Incorrect file-size sort");
+      search.Text="qwen";click("Polish");
+      if(FirstWriter()!=ModelName(general.Where(m=>m.key.StartsWith("qwen")).OrderByDescending(m=>Checks.PolishKept(m.key))
+          .ThenBy(m=>m.bytes).First())||catalogQuery!="qwen"||writerKey!="fast")
           throw new Exception("Sorting changed the current search or selection");
-      click("Clear search");click("Suggested");
-      if(FirstWriter()!=ModelName(data.Find("bonsai4"))||writerKey!="fast")throw new Exception("Suggested order was not restored");
+      search.Clear();click("Installed");
       await Task.Delay(110);
-      var sortingButton=Walk(shade).OfType<Button>().First(b=>AutomationProperties.GetName(b)=="Suggested");
+      var sortingButton=Walk(content).OfType<Button>().First(b=>AutomationProperties.GetName(b)=="Installed");
       sortingButton.Focus();
       sortingButton.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),0,Key.Right){
           RoutedEvent=Keyboard.PreviewKeyDownEvent});
       await Task.Delay(170);
-      if(writerOrder!=WriterOrder.Size || !(Keyboard.FocusedElement is Button focusedOrder) ||
-          AutomationProperties.GetName(focusedOrder)!="File size")
+      if(trialOrder!=1||!(Keyboard.FocusedElement is Button focusedOrder)||AutomationProperties.GetName(focusedOrder)!="File size")
           throw new Exception("Arrow-key sorting lost the selected control");
-      click("Suggested");
-      Dismiss();
+      Go("models");
       var disk=read("fresh");
       disk.speech.free=2*MemoryPlan.GiB;
       Receive(new Message{state=disk});
@@ -1138,19 +1174,20 @@ partial class Desk {
       machine=Example(4);Render();
       if(writerKey!="fast"||!Plan.CanStayLoaded(data.Find(writerKey),data.Find(speechKey)))throw new Exception("Driver budget change not reflected");
       await shot("w-low");
-      Pick(data.Find("speech8"));
-      machine.Budget=data.Find("speech8").bytes+Catalog.CompactGpuExtra+data.Find("fast").bytes;
-      Pick(data.Find("spokenly"));Render();
-      click("Memory estimate details");await shot("w-split");
+      var split=read("installed");
+      split.speech.selected="speech8";split.Find("speech8").installed=1;
+      split.Find("spokenly").installed=1;split.lab.saved[3].model="spokenly";split.settings.writing=3;
+      machine.Budget=split.Find("speech8").bytes+Catalog.CompactGpuExtra+split.Find("fast").bytes;
+      Receive(new Message{state=split});
+      click("This PC");click("Memory estimate details");await shot("w-split");
       if(!Walk(root).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text=="Cleanup · RAM"))
           throw new Exception("Missing CPU cleanup estimate");
-      ChooseModel(false,false,true);await shot("w-cleanup-split");
-      var mixedTiming=Walk(shade).OfType<TextBlock>().Where(t=>t.IsVisible).Select(t=>t.Text).ToArray();
-      if(!mixedTiming.Any(t=>t.StartsWith("CPU   ·   "+CleanerTiming("spokenly",true)))||
-         !mixedTiming.Any(t=>t.StartsWith("GPU   ·   "+CleanerTiming("fast",false))))
+      Dismiss();Trial(3);await shot("w-cleanup-split");
+      var mixedTiming=Walk(content).OfType<TextBlock>().Where(t=>t.IsVisible).Select(t=>t.Text).ToArray();
+      if(!mixedTiming.Any(t=>t.StartsWith("CPU  ·  "+CleanerTiming("spokenly",true)))||
+         !mixedTiming.Any(t=>t.StartsWith("GPU  ·  "+CleanerTiming("fast",false))))
           throw new Exception("Mixed placement uses the wrong timing reference");
-      Dismiss();
-      writerPicked=false;Pick(data.Find("speech-en"));machine=Example(4);Render();
+      Go("models");writerPicked=false;Pick(data.Find("speech-en"));machine=Example(4);Render();
       var copied=read("fresh");
       copied.Find("bolt").installed=1;
       Receive(new Message{state=copied});
@@ -1160,37 +1197,29 @@ partial class Desk {
       if(writerKey!="bonsai2" || Selected(copied.Find("bonsai2")) || pref.writing!=0)
           throw new Exception("A compatible local writer should be offered without enabling it");
       await shot("w-local-writer");
-      if(!Walk(root).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b)=="Use for both · "+ModelName(copied.Find("bonsai2"))))
+      if(!Walk(root).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b)=="Use · "+ModelName(copied.Find("bonsai2"))))
           throw new Exception("Missing action for a manually copied writer");
       copied.Find("boltq3").installed=1;
       Receive(new Message{state=copied});
       if(writerKey!="bonsai2")throw new Exception("A writer that needs swapping displaced one that fits");
-      Pick(copied.Find("boltq3"));Render();await shot("w-too-large");
-      if(!Walk(root).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.StartsWith("Don't use ")&&t.Text.Contains("doesn't fit in memory")))
-          throw new Exception("Missing warning for a pair that does not fit");
-      {
-          string kept=data.lab.saved[1].model,voice=data.speech.selected;int mode=pref.writing,runtime=data.lab.runtime;
-          data.speech.selected="speech-en";data.lab.runtime=1;
-          bool Warned()=>Walk(root).OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text.StartsWith("Polish won't run. "));
-          data.lab.saved[1].model="boltq3";pref.writing=1;
-          Go("home");await shot("w-dictate-clash");
-          if(!Warned())throw new Exception("Dictate hides that the chosen output cannot run");
-          data.lab.saved[1].model="bonsai2";Render();UpdateLayout();
-          if(Warned())throw new Exception("Dictate warns about a writer that fits");
-          data.lab.saved[1].model=kept;pref.writing=mode;data.speech.selected=voice;data.lab.runtime=runtime;
-          Go("models");
-      }
-      click("Choose writer");click("All writers");await shot("w-too-large-list");
-      int marked=Walk(shade).OfType<TextBlock>().Count(t=>t.IsVisible&&t.Text.StartsWith("Not recommended."));
-      int clashing=data.lab.models.Count(m=>!m.IsCleanup&&m.Offered&&Plan.Clash(m,data.Find(speechKey)));
-      if(marked<1||marked<clashing)throw new Exception("Writer list hides models that do not fit "+marked+"/"+clashing);
+      copied.speech.selected="speech-en";copied.Find("speech-en").installed=1;
+      copied.lab.saved[1].model="boltq3";copied.settings.writing=1;
+      Receive(new Message{state=copied});await shot("w-too-large");
+      bool Warned()=>Walk(root).OfType<TextBlock>().Any(t=>t.IsVisible&&
+          (t.Text.Contains("needs more memory alongside")||t.Text.StartsWith("Low free memory")));
+      if(!Warned())throw new Exception("Models hides that the chosen output cannot run");
+      Go("home");await shot("w-dictate-clash");
+      if(!Warned())throw new Exception("Dictate hides that the chosen output cannot run");
+      data.lab.saved[1].model="bonsai2";Render();UpdateLayout();
+      if(Warned())throw new Exception("Dictate warns about a writer that fits");
+      Go("models");click("About "+copied.Find("boltq3").name);await shot("w-too-large-list");
+      if(!Warned())throw new Exception("Writer info hides a memory conflict");
       Dismiss();writerPicked=false;
       Receive(new Message{state=read("fresh")});
-      click("Choose speech model");click("Cohere Transcribe 2");click(ModelName(data.Find("speech6")));
-      click("Choose writer");click("All writers");click(ModelName(data.Find("bonsai4")));
-      machine=Example();Receive(new Message{state=copied});
-      if(speechKey!="speech6" || writerKey!="bonsai4")throw new Exception("Refresh replaced manual choice");
+      machine=Example();
+      Pick(data.Find("speech6"));Pick(data.Find("bonsai4"));
       Receive(new Message{state=read("fresh")});
+      if(speechKey!="speech6" || writerKey!="bonsai4")throw new Exception("Refresh replaced manual setup choice");
       await shot("w-manual");
       speechPicked=writerPicked=false;
       machine=new Machine{Cpu="Intel Core i5-8250U",Threads=8,Ram=8*MemoryPlan.GiB,FreeRam=6*MemoryPlan.GiB,Probed=true};
@@ -1210,7 +1239,7 @@ partial class Desk {
       await shot("w-ready");
       if(Walk(root).OfType<Button>().Any(b=>b.IsVisible&&AutomationProperties.GetName(b)=="Set up later"))
           throw new Exception("Setup still offers to skip a completed speech install");
-      click("Dictate · "+ModelName(data.Find("speech4")));
+      click("Dictate");
       if(route!="home"||!started)throw new Exception("Completed setup did not open Dictate");
       speechPicked=writerPicked=false;
       machine=Example();
@@ -1263,12 +1292,12 @@ partial class Desk {
       if(extra.IsExpanded)throw new Exception("Advanced controls should start closed");
       extra.IsExpanded=true;
       await shot("w-examples");Dismiss();
-      ChooseModel(true,false); await shot("w-speech"); Dismiss();
+      Go("models");search.Text="parakeet";await shot("w-speech");
       var test=DashboardFixture();
       Receive(new Message{state=test});
       Go("home");
       await shot("w-dashboard");
-      click("After recording");await shot("w-modes");Dismiss();
+      click("Models");await shot("w-modes");Go("home");
       // Exercise the live level history with a varying synthetic input.
       int[] levels={80,300,3800,9800,1600,370,60,65,800,7100,2400,12750,5180,150,100,45,
           350,8500,1450,520,7100,9100,390,40,8200,2850,360,11400,9400,630,75,3600};
@@ -1371,8 +1400,8 @@ partial class Desk {
       Receive(new Message{state=cleaners});Go("models");
       if(!WriterReady(3)||writerKey!="fast"||!Selected(data.Find("fast")))throw new Exception("Installed cleanup not selected");
       await shot("w-cleanup-models");
-      ChooseModel(false,false,true);await shot("w-cleanup-installed");
-      click("Test model · "+ModelName(data.Find("spokenly")));
+      Trial(3);await shot("w-cleanup-installed");
+      click("Try · "+ModelName(data.Find("spokenly")));
       if(route!="writing"||writeMode!=3||sample!=Checks.CleanupSample||drafts[3].model!="spokenly"||
          data.lab.saved[3].model!="fast")throw new Exception("Test changed the active cleaner");
       sourceText.Text=Checks.CleanupBefore("spokenly");
@@ -1392,10 +1421,10 @@ partial class Desk {
           throw new Exception("Cleaned history variant missing");
       click("Original");if(version!=0)throw new Exception("Lost unedited text");
       click("Cleaned up");if(version!=3)throw new Exception("Failed to reopen cleaner result");
-      Dismiss();Go("models");ChooseModel(false,false,true);click("Use · "+ModelName(data.Find("fast")));
+      Dismiss();Go("models");click("Use · "+ModelName(data.Find("fast")));
       if((string)last[0]!="useModel"||(string)last[1]!="fast")throw new Exception("Wrong cleaner use command");
       Receive(new Message{labInstalled="fast",selected=1});pending="";
-      ChooseModel(false,false,true);click("Download · "+ModelName(data.Find("sotto")));
+      click("Download · "+ModelName(data.Find("sotto")));
       if((string)last[0]!="getAndUse"||(string)last[1]!="sotto")throw new Exception("Wrong cleanup download");
       Receive(new Message{labInstallError="Download cancelled.",modelKey="sotto"});
       CompareWriters(false);click("CPU");await shot("w-cleanup-cpu");
@@ -1451,15 +1480,20 @@ partial class Desk {
       Go("stats");await shot("w-nightstats",night:true);
       Go("writing");await shot("w-nightwrite",night:true);
       Go("models");await shot("w-models-night",night:true);
-      ChooseModel(false,false,true);await shot("w-cleanup-night",night:true);Dismiss();
+      Trial(3);await shot("w-cleanup-night",night:true);
       Receive(new Message{state=test});
       Width=646;Height=574; Go("home");await shot("w-small");
       Go("writing");click("Clean up");await shot("w-cleanup-write-small");click("Polish");await shot("w-write-small");
       Go("settings");await shot("w-settings-small");
       Go("models");await shot("w-models-small");
-      if(scroll.ScrollableHeight>0)throw new Exception("Installed models no longer fit the compact window");
-      ChooseModel(false,false,true);await shot("w-cleanup-small");click("Polish & summarize");click("Polish");
-      await shot("w-ranked-small");Dismiss();
+      foreach(var model in new[]{ActiveVoice,data.Find("boltq3")})
+      {
+          var card=Walk(content).OfType<Button>().First(b=>AutomationProperties.GetName(b)=="About "+model.name);
+          if(card.TranslatePoint(new Point(0,card.ActualHeight),scroll).Y>scroll.ViewportHeight)
+              throw new Exception("Installed models no longer fit the compact window");
+      }
+      Trial(3);await shot("w-cleanup-small");Trial(1);click("Polish");
+      await shot("w-ranked-small");
       Go("stats");await shot("w-stats-small");
       Go("history");await shot("w-history-small");
       test.settings.previews=0;
@@ -1473,7 +1507,7 @@ partial class Desk {
       if(scroll.ScrollableHeight>0)throw new Exception("Compact setup has unreachable actions");
       click("Change writing model");await shot("w-writing-models-small");Dismiss();
       await CheckStreaming();
-      await CheckSwitcher();
+      await CheckModelBrowser();
       await CheckModelFacts();
       await CheckRecordings();
       Console.WriteLine("WPF tests passed");

@@ -25,6 +25,24 @@ int main() {
     assert(residentBudget(4*gb,required,speechBytes,false)==defaultCleanup.bytes);
     assert(residentBudget(4*gb,required-1,speechBytes,false)<defaultCleanup.bytes);
     assert(!residentBudget(4*gb,0,speechBytes,false));
+    // A game was running at launch. The same speech worker should be able
+    // to run Bonsai again as soon as the game exits, and respect later load.
+    const auto& nano=*speech::find("speech-nano");
+    for (bool cpu:{false,true}) {
+        const uint64_t total=cpu?24*gb:12*gb;
+        const SpeechMemory busy{total,gb},free{total,9*gb},loaded{total,gb-nano.bytes};
+        const auto credit=busy.creditAfter(loaded,nano.bytes);
+        assert(credit==nano.bytes);
+        assert(!placement(defaultWriter,cpu,busy.budget(nano,cpu),0).keepSpeech);
+        assert(placement(defaultWriter,cpu,free.budget(nano,cpu,credit),0).keepSpeech);
+        assert(!placement(defaultWriter,cpu,loaded.budget(nano,cpu,credit),0).keepSpeech);
+        assert(busy.creditAfter(free,nano.bytes)==0);
+        assert(free.creditAfter(loaded,nano.bytes)==nano.bytes);
+        assert(!free.creditAfter({total,0},nano.bytes));
+        assert((SpeechMemory{total,0}.budget(nano,cpu,credit)==0));
+        assert((SpeechMemory{total,total+1}.budget(nano,cpu,credit)==0));
+        assert((SpeechMemory{total,total}.budget(nano,cpu,credit)==residentBudget(total,total,nano,cpu)));
+    }
     // Room for a general writer starts above the compact limit, and never
     // exceeds what the calibrated rule gives a larger card.
     const auto gpu=speechBytes+compactGpuExtra,ram=speechBytes+compactRamExtra;

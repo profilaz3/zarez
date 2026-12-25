@@ -67,6 +67,20 @@ inline uint64_t residentBudget(uint64_t total,uint64_t available,const assets::M
     const auto surcharge=working>baseline?(working-baseline)*mib:0;
     return residentBudget(total,available,weights.bytes+surcharge,cpu);
 }
+// A later free-memory reading already excludes resident speech. Credit only
+// the measured drop during loading, capped at the file size. Scratch space
+// and the safety reserve still have to fit, even after a game closes.
+struct SpeechMemory {
+    uint64_t total=0,available=0;
+    uint64_t creditAfter(SpeechMemory loaded,uint64_t bytes) const {
+        if (!loaded.available || total!=loaded.total || available>total || loaded.available>=available) return 0;
+        return std::min(bytes,available-loaded.available);
+    }
+    uint64_t budget(const assets::Model& weights,bool cpu,uint64_t credit=0) const {
+        if (!available || available>total) return 0;
+        return residentBudget(total,available+std::min(credit,total-available),weights,cpu);
+    }
+};
 // A CPU cleanup worker can spare a second speech load when GPU memory is
 // tight. Sample RAM after speech starts. Keep at least 2 GiB for other work.
 inline constexpr uint64_t separateRamExtra=(352+2048)*mib;

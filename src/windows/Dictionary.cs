@@ -24,8 +24,24 @@ namespace VoiceDesktop
             meters.Add(()=>add.IsEnabled=!busy&&data.writable!=0);
             return Stack(header,
                 data.writable==0?MarginOf(Note("This dictionary is read-only. Check folder permissions."),0,0,0,13):null,
-                Searchable("Search dictionary",Entries,add),Space(9),
+                SpellingSuggestions(),Searchable("Search dictionary",Entries,add),Space(9),
                 Inline(Switch("Apply dictionary","dictionary",pref.dictionary),MarginOf(Note("Apply dictionary"),6)));
+        }
+        private FrameworkElement SpellingSuggestions()
+        {
+            if(pref.suggest==0||data.suggestions==null||data.suggestions.Length==0)return null;
+            var rows=Stack(Label("Suggested corrections",15,Ink,620),Space(4),
+                Note("You made these edits more than once. Review a spelling to save it."),Space(6));
+            foreach(var hint in data.suggestions.Take(5))
+            {
+                string from=S(hint[0]),to=S(hint[1]);
+                var review=Act("Review",()=>RuleEditor(null,false,from,from,to));
+                var ignore=Tool("x","Dismiss suggestion for "+from,()=>Send("ignoreSpelling",from));
+                meters.Add(()=>{review.IsEnabled=!busy&&data.writable!=0;ignore.IsEnabled=!busy;});
+                var change=Label(from+"  →  "+to,14,Ink,560,true);
+                rows.Children.Add(MarginOf(Pair(change,Inline(review,MarginOf(ignore,5))),0,3,0,2));
+            }
+            return MarginOf(Box(rows,Tint,12,All(15)),0,0,0,15);
         }
         private FrameworkElement Entries()
         {
@@ -70,14 +86,14 @@ namespace VoiceDesktop
                     (Note("Say each command separately in English. For edits, leave the cursor at the end of readable text."),-1)),Tint,13,All(15)),
                 Space(12),Box(list,Paper,14,Pad(16,4),Edge));
         }
-        private void RuleEditor(int? index,bool fromRecent,string text="")
+        private void RuleEditor(int? index,bool fromRecent,string text="",string from="",string to="")
         {
             if(fromRecent&&data.recent.Length>0)text=VersionText(data.recent[0],0);
             var existing=index.HasValue?data.book[index.Value]:null;
             int kind=existing==null?0:(int)N(existing[2]);
             string id=index?.ToString(Inv)??"";
-            var input=Input(existing==null?"":S(existing[0]),"Spoken phrase");
-            var written=Input(existing==null?"":S(existing[1]),"Write instead",true,67);
+            var input=Input(existing==null?from:S(existing[0]),"Spoken phrase");
+            var written=Input(existing==null?to:S(existing[1]),"Write instead",true,67);
             var sampleBox=Input(text,"Test phrase",true,72);
             input.MaxLength=160;written.MaxLength=2048;written.MaxHeight=132;sampleBox.MaxLength=64000;sampleBox.Height=90;
             var preview=Label("",14,Dark,500,true);preview.MaxHeight=110;

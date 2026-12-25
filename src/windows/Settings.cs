@@ -123,13 +123,16 @@ namespace VoiceDesktop
                 TextStyle(),LanguageChoice(),ClipboardOnly(),
                 Check("Smart spacing","spacing",pref.spacing,detail:"Adds a space between one dictation and the next")),
                 Section("Editing"),Group(Check("Voice commands","commands",pref.commands,"See the commands in Dictionary.","Say “new line” or “scratch that” as you dictate"),
-                    Check("Personal dictionary","dictionary",pref.dictionary,detail:"Applies your corrections and shortcuts")));
+                    Check("Personal dictionary","dictionary",pref.dictionary,detail:"Applies your corrections and shortcuts"),
+                    Check("Learn from corrections","suggest",pref.suggest,detail:"Suggest repeated voice replacements and edits copied from History. You approve each spelling in Dictionary."),
+                    pref.suggest==0?null:Check("Include edits in other apps","editors",pref.editors,
+                        "Only in supported text fields within two minutes. No keystroke logging. Suggestions clear when you quit.",
+                        "When you dictate again in the same field, compare the text just before the cursor with your last dictation.")));
         }
         private FrameworkElement Advanced()
         {
-            var release=Act("Release",()=>Send("sleep"));
-            bool loaded=data.ready!=0||!String.IsNullOrEmpty(data.writer);
-            meters.Add(()=>release.IsEnabled=!busy&&loaded&&live.sleep==0);
+            var release=Act("Unload models",()=>Send("sleep"));
+            meters.Add(()=>release.IsEnabled=!busy&&!preparing&&WeightsInMemory&&live.sleep==0);
             string device=data.ready!=0?data.device:data.cpu!=0?"CPU":"";
             var writers=Enumerable.Range(1,3).Select(i=>data.Find(data.lab.saved[i].model)).Where(m=>m?.Local==true)
                 .Select(ModelName).Distinct().ToArray();
@@ -141,13 +144,14 @@ namespace VoiceDesktop
                         writers.Length==0?"No model":String.Join("   ·   ",writers)),
                     Item("Release after inactivity",Option("Release models after","idle",pref.idle,
                         (5,"5 minutes"),(10,"10 minutes"),(30,"30 minutes"),(60,"1 hour"),(120,"2 hours"),(0,"Never")),
-                        "Frees memory. The next dictation loads the models again.",pref.continuous!=0?"Choose Never to keep speech loaded while idle. You can still release it manually.":
-                            "Applies to speech and writing. Choose Never to keep models loaded while idle. You can still release them manually."),
-                    Item("Model memory",release,loaded?"In use":"Released","Unload the models now. Files stay on disk.")),
+                        "With Never, idle models still unload if GPU memory gets low."),
+                    StorageSetting(),
+                    Item("Model memory",release,MemoryStatus,"Speech and writing reload on demand.")),
+                Section("Updates"),UpdateSettings(),
                 Section("About"),Group(
-                    Item(Pack.Name,Link("Licenses",()=>Send("notices"),"external-link"),"Windows x64   ·   "+typeof(Desk).Assembly.GetName().Version),
+                    Item(Pack.Name,Link("Licenses",()=>Send("notices"),"external-link"),"Windows x64"),
                     Item("Data folder",Link("Open folder",()=>Send("modelsFolder"),"hard-drive"),
-                        "Settings, history, recordings and models"+(data.speech.free.HasValue?"   ·   "+FileSize(data.speech.free.Value)+" free":""),
+                        "Settings, history, dictionary and recordings",
                         "Updates and uninstalling leave this folder alone."),
                     Item("Earlier copy",Link("Bring in data",BringData,"arrow-down-to-line"),"Use settings and data from another "+Pack.Name+" folder")));
         }

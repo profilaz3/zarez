@@ -1,4 +1,5 @@
 #include "language.hpp"
+#include "correction_learning.hpp"
 #include <cassert>
 #include <clocale>
 #ifdef _WIN32
@@ -7,6 +8,36 @@
 #endif
 
 int main() {
+    {
+        using namespace spellingHints;
+        const auto single=edit(L"Please open Sarez tomorrow.",L"Please open Zarez tomorrow.");
+        assert(single.from==L"Sarez"&&single.to==L"Zarez");
+        auto pair=edit(L"We use Get Hub for this.",L"We use GitHub for this.");
+        assert(pair.from==L"Get Hub"&&pair.to==L"GitHub");
+        assert(!edit(L"Send to John today",L"Send to John today"));
+        assert(!edit(L"150 units",L"500 units"));
+        assert(!edit(L"Code A1",L"Code A2"));
+        assert(!edit(L"Send the mail.",L"Send the mail. And then call."));
+        assert(!edit(L"A new product in the catalog",L"Different text with a different meaning"));
+        assert(!inField(L"Please open Sarez tomorrow.",L"Some other field."));
+        assert(!inField(L"Please open Sarez tomorrow.",L"Please open Zarez today."));
+        assert(inField(L"Please open Sarez tomorrow.",L"Prefix. Please open Zarez tomorrow.").to==L"Zarez");
+        Suggestions bank;
+        dictionary::Book book;
+        assert(!bank.add(single,1,book) && !bank.add(single,1,book));
+        assert(bank.add(single,2,book) && !bank.add(single,3,book));
+        bank.undo(3);bank.undo(2);
+        assert(bank.add(single,4,book));
+        bank.ignore(L"sarez");
+        assert(!bank.add(single,5,book));
+        bank.clear();bank.enabled=false;
+        assert(!bank.add(single,6,book) && bank.list().empty());
+        bank.enabled=true;
+        assert(book.set(dictionary::none,{L"Sarez",L"Known"}).empty());
+        assert(!bank.add(single,7,book)&&bank.list().empty());
+        assert(!bank.add(pair,8,book));
+        assert(!bank.add(spelling(L"Get Hub",L"Different"),9,book));
+    }
     using namespace dictionary;
     std::setlocale(LC_CTYPE,"");
     Book book;

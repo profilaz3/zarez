@@ -28,44 +28,8 @@ namespace VoiceDesktop
         }
         private Button OutputChoice()
         {
-            int mode=WriterReady(pref.writing)?pref.writing:0;
-            var button=Dropdown(ModeName(mode),ModeIcon(mode),"After recording",WritingOptions);
-            meters.Add(()=>button.IsEnabled=!busy);
-            return button;
-        }
-        private void WritingOptions()
-        {
-            if(pref.continuous!=0)return;
-            var list=Stack();
-            foreach(int n in new[]{0,3,1,2})
-            {
-                bool selected=pref.writing==n && WriterReady(n);
-                string detail=n==3?"Fix restarts, repeats and punctuation":n==2?"Keep decisions and next steps":
-                    n==1?"Rewrite a rough draft":SpeechModels.HasStyle(ActiveVoice)&&pref.clean!=0?
-                    "Basic filler removal · No extra model":"Keep the transcript · No extra model";
-                var model=n==0?null:data.Find(data.lab.saved[n].model);
-                var action=Touch(Row((new Glyph(ModeIcon(n),19,Muted),33),
-                    (Stack(Label(ModeName(n),14,Ink,550),Space(2),Label(detail,12.5,Muted,400,true)),-1),
-                    (WriterReady(n)?selected?new Glyph("check",18,Main):null:new Glyph("arrow-down-to-line",18,Muted),0)),()=>{
-                        Dismiss();
-                        if(WriterReady(n))Set("writing",n);
-                        else
-                        {
-                            var saved=data.lab.saved[n].model;
-                            if(saved!=data.lab.original[n].model)Pick(data.Find(saved));
-                            Go("models");
-                            ChooseModel(false,false,n==3);
-                        }
-                    },ModeName(n),selected?Soft:Clear,Soft,9,All(12));
-                list.Children.Add(Help(action,model==null?SpeechModels.HasStyle(ActiveVoice)?
-                    "Choose Clean or Verbatim under Settings → Text style.":"Use the speech model's own output.":
-                    model.Offered?ModelName(model)+(WriterReady(n)?"":" · Choose a model to download"):"Choose a compact writer."));
-                list.Children.Add(Space(4));
-            }
-            list.Children.Add(MarginOf(Rule(),0,9,0,5));
-            list.Children.Add(Pair(Link("Model pairs",()=>OpenSwitcher(true,false),"arrow-right"),
-                Link("Edit prompts",()=>Go("writing"),"pen-line")));
-            Dialog("output","After recording",list,424);
+            var button=Link(ModeName(WriterReady(pref.writing)?pref.writing:0),()=>Go("models"),"arrow-right");
+            return Help(button,"Change what happens after recording in Models");
         }
         private static FrameworkElement Keycap(string label)
         {
@@ -153,13 +117,9 @@ namespace VoiceDesktop
             var call=Label("",16,Ink,620);
             call.HorizontalAlignment=HorizontalAlignment.Right;
             var selectedVoice=data.Find(data.speech.selected);
-            var voiceShortcut=Touch(Inline(Label(selectedVoice==null?"Choose speech model":ModelName(selectedVoice),12.5,Ink,530),
-                MarginOf(new Glyph("chevron-down",13,Muted),6)),()=>{if(first)OpenGuide();else OpenSwitcher(false,pref.continuous!=0);},
-                "Speech model",Subtle,Soft,8,Pad(10,6));
-            Help(voiceShortcut,selectedVoice==null?"Choose a speech model":
-                (pref.continuous!=0?"Switch streaming models":"Switch models or choose a pair")+"   ·   Ctrl+M");
-            voiceShortcut.HorizontalAlignment=HorizontalAlignment.Right;
-            var topLine=Pair(indicator,CanvasOf(call,voiceShortcut));
+            var voiceName=Label(selectedVoice==null?"":ModelName(selectedVoice),12.5,Muted,520);
+            voiceName.HorizontalAlignment=HorizontalAlignment.Right;
+            var topLine=Pair(indicator,CanvasOf(call,voiceName));
             topLine.Height=30;
             var cancel=Link(pref.continuous!=0?"Cancel":"Discard",()=>Send("cancel"),"x");
             if(pref.continuous!=0)Help(cancel,"Discard unsent text. Words already typed stay in the original app and History.");
@@ -182,13 +142,14 @@ namespace VoiceDesktop
             chooseMic.MaxWidth=237;
             chooseMic.HorizontalAlignment=HorizontalAlignment.Left;
             var output=Tool("settings","Text delivery",()=>{tab="Text";Go("settings");});
-            var opts=pref.continuous==0?Inline(OutputChoice(),MarginOf(output,7)):(FrameworkElement)output;
+            var writer=ActiveWriter;
+            var outputStatus=ModeName(writer==null?0:pref.writing)+(writer==null?"":"  ·  "+ModelName(writer));
+            var opts=pref.continuous==0?Inline(Label(outputStatus,12.5,Muted,520),MarginOf(output,7)):(FrameworkElement)output;
             FrameworkElement tools=Pair(MarginOf(chooseMic,0,0,10),opts);
-            var writer=pref.continuous!=0||!WriterReady(pref.writing)||pref.writing==0?null:data.Find(data.lab.saved[pref.writing].model);
             if(writer!=null&&machine==null)CheckHardware();
-            if(writer!=null&&PlanFor(data.speech.selected)?.Clash(writer,ActiveVoice)==true)
-                tools=Stack(tools,MarginOf(Pair(Label(ModeName(pref.writing)+" won't run. "+ModelName(writer)+" doesn't fit in memory with speech.",
-                    13,Warn,520,true),Link("Change",()=>Go("models"),"arrow-right")),2,10,0,0));
+            var plan=PlanFor(data.speech.selected);
+            if(writer!=null&&plan?.Clash(writer,ActiveVoice)==true)
+                tools=Stack(tools,MarginOf(Label(Crowded(plan,writer,ActiveVoice),13,Warn,520,true),2,10,0,0));
             var setup=Center(Link("Choose a speech model",Capture,"arrow-down-to-line"));
             var resume=Center(Link("Resume dictation",Capture,"play"));
             note.Children.Add(setup);
@@ -215,7 +176,7 @@ namespace VoiceDesktop
                     if(entered)ShowIn(face,3);
                     call.Foreground=B(rec?Main:Ink);
                     call.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
-                    voiceShortcut.Visibility=busy||first?Visibility.Collapsed:Visibility.Visible;
+                    voiceName.Visibility=busy||first?Visibility.Collapsed:Visibility.Visible;
                     dot.Fill=B(rec?"@record":processing||writing||paused||first?Muted:"#249362");
                     status.Foreground=B(rec?Main:Muted);
                     status.Text=live.live=="waiting"?"Waiting for microphone":rec?"Recording":
@@ -262,7 +223,7 @@ namespace VoiceDesktop
                 var options=SessionActive?
                     Pair(Label(SessionName+" in progress",13,Muted,500),Link("Open recording",()=>Go("recordings"),"arrow-right")):HasUnsavedRecordings?
                     Pair(Label(SessionName+" draft",13,Muted,500),Link("Review draft",()=>Go("recordings"),"arrow-right")):
-                    Pair(Label("Recordings up to 2 hours",13,Muted,500),Inline(
+                    Pair(Link("Live translation",LiveTranslation,"audio-lines"),Inline(
                         Link("Meeting",()=>SelectRecording(true),"headphones"),
                         Link("Long dictation",()=>SelectRecording(false),"file-text")));
                 page.Children.Add(MarginOf(options,2,6));

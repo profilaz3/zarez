@@ -321,7 +321,7 @@ namespace VoiceDesktop
                     rows[i].Score=Math.Max(rows[i].Score,rows[i].Score*.7+scores[i-back]*(back==1?.6:.35));
             return rows.Where(r=>r.Score>0).OrderByDescending(r=>r.Score).ThenByDescending(r=>r.Item.id).Take(limit).ToList();
         }
-        private static string Stem(string word)
+        internal static string Stem(string word)
         {
             foreach(var end in new[]{"ing","ed","es","s"})
                 if(word.Length>end.Length+3&&word.EndsWith(end,StringComparison.Ordinal))return word.Substring(0,word.Length-end.Length);

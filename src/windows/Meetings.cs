@@ -102,7 +102,7 @@ namespace VoiceDesktop
             sectionIndex=0;recordTab=0;editRecording=false;
             currentRecord=item;
         }
-        private void OpenRecord(SavedRecording item,Library.Hit hit=null)
+        private void OpenRecord(SavedRecording item,Library.Hit hit=null,int tab=0,int section=0)
         {
             if(SessionActive||meetLink!=null){Notify("Finish the current recording first.");return;}
             if(readingDevices)StopWorker();
@@ -111,7 +111,9 @@ namespace VoiceDesktop
             if(item.parts.Length==0){UnfinishedRecord(item);return;}
             LoadRecord(item);
             recordStage=RecordStage.Review;recordingDirty=false;
-            if(hit!=null){sectionIndex=Math.Min(hit.Index,recordingParts.Count-1);jumpTo=hit.Turn.Text;}
+            recordTab=tab;
+            sectionIndex=Math.Min(section,recordingParts.Count-1);
+            if(hit!=null){sectionIndex=Math.Min(hit.Index,recordingParts.Count-1);jumpTo=hit.Turn.Text;jumpTime=hit.Turn.At;}
             if(route!="recordings")Go("recordings");
             else Render(true);
         }

@@ -13,8 +13,8 @@ inline bool fileAt(const std::wstring& path,uint64_t bytes=0) {
     auto size=(uint64_t(info.nFileSizeHigh)<<32)|info.nFileSizeLow;
     return bytes?size==bytes:size>0;
 }
-inline const wchar_t* folderFor(const assets::Model& model) {
-    return model.speech()?L".\\":L".\\Writing\\";
+inline std::wstring folderFor(const assets::Model& model) {
+    return ModelClient::weightsFolder+(model.speech()?L"":L"Writing\\");
 }
 inline bool speechRuntime() {
     const auto& at=places::program;
@@ -107,10 +107,16 @@ public:
     bool loaded() const { return priming || !device.empty(); }
     bool preparing() const { return priming; }
     bool skipping() const { return cancelled.load(); }
-    void release() {
+    std::optional<channel::Budget> idleMemory(bool probe) {
+        if (running() || priming || device!=L"GPU") return {};
+        auto reading=client.takeBudget();
+        if (probe) client.checkBudget(true);
+        return reading;
+    }
+    void release(bool wait=false) {
         if (priming) client.interrupt();
         priming=false;
-        client.release();
+        client.release(wait);
         device.clear();
         loadedKey.clear();
     }

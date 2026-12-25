@@ -14,14 +14,13 @@ namespace VoiceDesktop
         // This read-only view never sends a selection, starts a transfer or
         // edits a draft. Keep the original list alive underneath it so Back
         // restores its query, sort, scroll position and keyboard focus.
-        private Grid InfoRow(Button action,Model m,bool streamsOnly=false,ModelPair pair=null,
+        private Grid InfoRow(Button action,Model m,bool streamsOnly=false,
             string language=null)
         {
-            void Open()=>Details(m,streamsOnly,pair,language);
-            string subject=pair==null?m.name:TaskTitle(pair.Writer);
-            var info=Tool("info","About "+subject,Open,Muted,32);
-            Help(info,pair!=null?"What this pair does":"Details and comparison");
-            Describe(action,(pair==null?ModelNotes.For(m):pair.Detail)+". Press F1 for details.");
+            void Open()=>Details(m,streamsOnly,language);
+            var info=Tool("info","About "+m.name,Open,Muted,32);
+            Help(info,"Details and comparison");
+            Describe(action,ModelNotes.For(m)+". Press F1 for details.");
             action.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.F1){e.Handled=true;Open();}};
             return Pair(action,MarginOf(info,5));
         }
@@ -99,7 +98,7 @@ namespace VoiceDesktop
                 Over=Total>0&&Need>Available;
                 Clash=!m.IsSpeech&&plan.Clash(m,voice);
                 Disk=plan.SpaceFor(m);
-                Status=!Disk?"Low disk space":Total<=0?"Memory unknown":Over?"Over budget":Clash?"Not recommended":
+                Status=!Disk?"Low disk space":Total<=0?"Memory unknown":Over?"Over budget":Clash?plan.Possible(m,voice)?"Low free memory":"Needs more memory":
                     !Known?"Within capacity":Available-Need<384*MemoryPlan.MiB?"Tight fit":"Fits";
             }
             internal string Budget=>Total<=0?"Memory availability unknown":MemoryPlan.Size(Available)+" "+Unit+
@@ -123,7 +122,7 @@ namespace VoiceDesktop
                 "This is the device capacity. Available memory depends on what else is running.":
                 MemoryPlan.Approx(usable-need)+" left for other apps at the last check.";
             if(fit.Separate&&fit.Fits)reason="Cleanup runs on the CPU while speech stays on the GPU.";
-            if(fit.Clash)reason=Crowded(m,data.Find(speechKey));
+            if(fit.Clash)reason=Crowded(plan,m,data.Find(speechKey));
             if(!fit.Disk)reason="Free "+SizeOf(Shortage(m))+" of disk space before downloading.";
             var usage=Row((Readout("Estimated "+unit,MemoryPlan.Approx(need)), -1),
                 (Readout(caption,total>0?MemoryPlan.Size(usable):"Unknown"),-1),
@@ -199,30 +198,19 @@ namespace VoiceDesktop
             return source;
         }
 
-        private FrameworkElement PairSummary(ModelPair pair)
-        {
-            var m=pair.Voice;var writer=pair.Writer;
-            string usage=writer==null?"The original transcript is delivered after you stop.":pair.Separate?
-                "Speech runs on the GPU and cleanup uses system memory.":pair.Concurrent?
-                "Both models fit at the same time. The writer loads while you speak.":
-                "Zarez checks free memory when it loads the models.";
-            FrameworkElement Task(Model file)=>Stack(Pair(Label(ModelName(file),15,Ink,620,true),
-                Label(file.Local?"Installed":FileSize(file.bytes),13,Muted,540)),Space(4),
-                Reading(file.IsCleanup?ModelNotes.Use(file):ModelNotes.For(file)));
-            return Stack(Task(m),writer==null?null:MarginOf(Rule(),0,14,0,14),writer==null?null:Task(writer),
-                Space(17),Box(Stack(Estimates(pair.Memory,m,writer),Space(9),Reading(usage)),Subtle,12,All(14)),
-                Space(13),Reading(pair.Download>0?FileSize(pair.Download)+" to download. Installed files are reused.":"All files are installed.",true));
-        }
-
-        private void Details(Model m,bool streamsOnly=false,ModelPair pair=null,string language=null)
+        private Action refreshFacts;
+        private string inspectedWriter;
+        private void Details(Model m,bool streamsOnly=false,string language=null)
         {
             if(sheet=="details")return;
+            inspectedWriter=m.IsSpeech?null:m.key;
             var old=shade.Child;var oldSheet=sheet;var oldClose=afterClose;var oldMeter=sheetMeter;
             var prior=Keyboard.FocusedElement;
             var oldFocus=beforeSheet;
             if(oldSheet!=null)shade.Child=null;
             void Restore()
             {
+                refreshFacts=null;inspectedWriter=null;
                 if(oldSheet==null||closing)return;
                 sheet=oldSheet;afterClose=oldClose;sheetMeter=oldMeter;
                 layout.IsEnabled=false;shade.Visibility=Visibility.Visible;shade.Child=old;
@@ -236,7 +224,7 @@ namespace VoiceDesktop
                 (!stream||Catalog.Streams(x.key))&&(!x.IsSpeech||stream||SpeechModels.Matches(x,language??SpeechLanguage)))
                 .OrderBy(x=>x.bytes).ToArray();
             var plan=PlanFor(m.IsSpeech?m.key:speechKey);
-            bool compare=pair==null&&options.Length>0&&plan!=null&&!(route=="recordings"&&meetingMode);
+            bool compare=options.Length>0&&plan!=null&&!(route=="recordings"&&meetingMode);
             Model chosen=null;
             if(compare)
             {
@@ -261,8 +249,7 @@ namespace VoiceDesktop
                 chosen=partner??family??(current!=null&&Cost(plan,current).Fits?current:null)??extra??lighter??
                     fits.FirstOrDefault()??options.OrderBy(x=>plan.Usage(x)).First();
             }
-            var tabs=pair!=null&&pair.Writer!=null?new[]{"Overview","Speech file","Writing file"}:
-                compare?new[]{"Overview","Compare","Technical"}:new[]{"Overview","Technical"};
+            var tabs=compare?new[]{"Overview","Compare","Technical"}:new[]{"Overview","Technical"};
             void Display(int tab,bool pick=false,bool redraw=true)
             {
                 var menu=Segment(tabs,tab,i=>Display(i),"model-facts");
@@ -270,7 +257,7 @@ namespace VoiceDesktop
                 FrameworkElement contents;
                 if(tab==0)
                 {
-                    var summary=pair==null?ModelSummary(m,stream):PairSummary(pair);
+                    var summary=ModelSummary(m,stream);
                     contents=compare?Stack(summary,Space(17),Rule(),Space(11),ComparisonLink(m,chosen,plan,stream,()=>Display(1))):summary;
                 }
                 else if(compare&&tab==1)
@@ -291,8 +278,17 @@ namespace VoiceDesktop
                     }
                     else contents=Comparison(m,chosen,plan,stream,()=>Display(1,true));
                 }
-                else contents=ModelFile(pair!=null&&tab==2?pair.Writer:m);
-                Dialog("details",pair==null?ModelName(m):TaskTitle(pair.Writer),contents,696,
+                else contents=ModelFile(m);
+                // Keep an open memory estimate in step with the recorder.
+                // Leave the current comparison and tab alone on unrelated updates.
+                refreshFacts=()=>{
+                    var next=PlanFor(m.IsSpeech?m.key:speechKey);
+                    if(plan==null||next==null||tab==tabs.Length-1)return;
+                    bool Changed(Model model)=>Cost(plan,model).Status!=Cost(next,model).Status;
+                    if(!Changed(m)&&(chosen==null||!Changed(chosen)))return;
+                    plan=next;Display(tab,pick);
+                };
+                Dialog("details",ModelName(m),contents,696,
                     cleanup:Restore,redraw:redraw,pinned:top);
             }
             Display(0,false,oldSheet!=null);

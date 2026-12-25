@@ -16,7 +16,7 @@ namespace VoiceDesktop
     public sealed class Prefs
     {
         public int continuous, gesture, clean, automatic, clipboard, limit, previews, sounds, theme;
-        public int spacing, commands, dictionary, startup, idle, paused, size, top, leftAlt, writing, keepHistory, selectionKey;
+        public int suggest, editors, spacing, commands, dictionary, startup, idle, paused, size, top, leftAlt, writing, keepHistory, selectionKey;
         public string mic, micName, language;
     }
     public sealed class Prompt
@@ -29,7 +29,7 @@ namespace VoiceDesktop
     }
     public sealed class Speech
     {
-        public string selected,preparing,extra,language;
+        public string selected,preparing,extra,language,folder;
         public Model[] models;
         public int runtime, vc, pair;
         public long? free;
@@ -50,7 +50,7 @@ namespace VoiceDesktop
         public Speech speech;
         public Writers lab;
         public string writer, device;
-        public object[][] buttons, inputs, recent, book;
+        public object[][] buttons, inputs, recent, book, suggestions;
         public long[][] stats;
         public Model Find(string key) => speech.models.Concat(lab.models).FirstOrDefault(m => m.key == key);
     }
@@ -63,12 +63,12 @@ namespace VoiceDesktop
     {
         public State state;
         public string page, live, toast, input, partial, tentative, draft, savedRule, sample, heard, ruleWarning, ruleError;
-        public string buttonTest, buttonEnd, buttonSaved, sessionPermit, sessionControl, answer, request;
+        public string toolNotice, toolPermit, buttonTest, buttonEnd, buttonSaved, sessionPermit, sessionControl, answer, request;
         public BindingInfo button;
         public int level, remaining, writing, writingId, labTest, labRecording, learning, sleep, themeChanged, streamLag, x, y;
         public int? envelope;
         public string labDownload, queued, labInstallError, labInstalled, modelKey, setupResult;
-        public int stopping, selected;
+        public int stopping, selected, updateReady;
         public long bytes, ms, loadMs, rewriteMs;
         public string labSaved, labSaveError, labHeard, labCaptureError, labResult, labError, device;
     }

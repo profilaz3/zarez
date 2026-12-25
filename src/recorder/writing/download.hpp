@@ -68,12 +68,15 @@ class ModelDownload {
     }
     std::wstring transfer(const assets::Model& p) {
         const auto directory=folderFor(p);
+        if (!places::directory(ModelClient::weightsFolder)) return L"Model folder unavailable. Reconnect the drive or change it in Settings.";
+        if (!p.speech() && !places::directory(directory) && !CreateDirectoryW(directory.c_str(),nullptr))
+            return L"Could not create the Writing folder. Check model folder permissions.";
         const auto destination=directory+wideName(p.file);
         if (GetFileAttributesW(destination.c_str())!=INVALID_FILE_ATTRIBUTES)
             return L"A file with that name already exists. Check its size in the model folder, then refresh.";
         clearPartials(destination);
         ULARGE_INTEGER free{};
-        if (GetDiskFreeSpaceExW(directory,&free,nullptr,nullptr) && free.QuadPart<p.bytes+diskReserve)
+        if (GetDiskFreeSpaceExW(directory.c_str(),&free,nullptr,nullptr) && free.QuadPart<p.bytes+diskReserve)
             return L"Not enough disk space for this model.";
         Target out;
         // Another copy of the app can be downloading the same model.
@@ -81,7 +84,7 @@ class ModelDownload {
                   std::to_wstring(GetTickCount64())+L".partial";
         out.file=CreateFileW(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         if (out.file==INVALID_HANDLE_VALUE)
-            return L"Can't save here. Check the permissions of the data folder.";
+            return L"Can't save here. Check the permissions of the model folder.";
         out.temp=std::move(temp);
         Digest digest;
         if (!digest.start()) return L"SHA-256 verification is unavailable.";
